@@ -38,6 +38,7 @@ export default function App() {
   const [questionAnswer, setQuestionAnswer] = useState<number | null>(null);
   const [questionModal, setQuestionModal] = useState(false);
   const [battleResult, setBattleResult] = useState<BattleResult | null>(null);
+  const [paused, setPaused] = useState(false);
   const [toast, setToast] = useState('');
   const [offlineStatus, setOfflineStatus] = useState<'checking' | 'ready' | 'not-ready'>('checking');
   const [backupNotice, setBackupNotice] = useState('');
@@ -81,7 +82,7 @@ export default function App() {
   const goPage = (next: Page) => {
     if (next !== 'battle') setGame(null);
     setPage(next); setToast('');
-    if (next !== 'battle') { setQuestionModal(false); setBattleResult(null); }
+    if (next !== 'battle') { setQuestionModal(false); setBattleResult(null); setPaused(false); }
   };
 
   // iOS only allows audio after a user gesture, so every tap tries to unlock it; buttons click.
@@ -96,7 +97,7 @@ export default function App() {
   useEffect(() => {
     if (save) sound.configure({ muted: save.settings.soundMuted, musicVolume: save.settings.musicVolume, sfxVolume: save.settings.sfxVolume });
   }, [save?.settings.soundMuted, save?.settings.musicVolume, save?.settings.sfxVolume]);
-  useEffect(() => { sound.music(page === 'battle' ? 'music-battle' : 'music-map'); }, [page]);
+  useEffect(() => { sound.music(page !== 'battle' ? 'music-map' : paused ? null : 'music-battle'); }, [page, paused]);
 
   const activeSet = useMemo(() => save?.sets.find((s) => s.id === save.activeSetId) ?? save?.sets[0], [save]);
   function showToast(message: string) {
@@ -156,12 +157,24 @@ export default function App() {
     scene.events.emit('reset-game', selectedStage);
     scene.events.emit('set-speed', 1);
     setSelectedPlant('lotus'); setGameSpeed(1);
-    usedQuestions.current.clear(); setBattleResult(null); setCurrentQuestion(null); setQuestionAnswer(null); setQuestionModal(false);
+    usedQuestions.current.clear(); setBattleResult(null); setCurrentQuestion(null); setQuestionAnswer(null); setQuestionModal(false); setPaused(false);
   }, [game, selectedStage, page, battleSettingsKey]);
 
   function startStage(stage: number) {
-    setSelectedStage(stage); setPage('battle'); setGame(null); setQuestionModal(false); setBattleResult(null); usedQuestions.current.clear();
+    setSelectedStage(stage); setPage('battle'); setGame(null); setQuestionModal(false); setBattleResult(null); setPaused(false); usedQuestions.current.clear();
     setBattleRunId((id) => id + 1); setNewAchievements([]);
+  }
+
+  // Pausing the scene freezes ghosts, spawns, abilities and the question timer together.
+  const canPause = Boolean(game) && stats.status === 'playing' && !questionModal && !battleResult;
+  function pauseGame() {
+    if (!canPause) return;
+    game?.scene.getScene('GameScene').scene.pause();
+    setPaused(true);
+  }
+  function resumeGame() {
+    game?.scene.getScene('GameScene').scene.resume();
+    setPaused(false);
   }
 
   function changeGameSpeed(speed: 1 | 2 | 3) {
@@ -248,7 +261,7 @@ export default function App() {
     </main>}
 
     {page === 'battle' && <main className="battle-page">
-      <div className="battle-header"><div><p className="eyebrow">STAGE {selectedStage} · DEFENSE MODE</p><h1>{STAGES.find((s) => s.id === selectedStage)?.name}</h1></div><div className="battle-mini-stats"><span>☀ <b>{stats.mana}</b></span><span>❤ <b>{stats.health}/{save.settings.baseHealth}</b></span><span>★ <b>{stats.score}</b></span><button className="button ghost compact" onClick={() => goPage('stages')}>ออกจากด่าน</button></div></div>
+      <div className="battle-header"><div><p className="eyebrow">STAGE {selectedStage} · DEFENSE MODE</p><h1>{STAGES.find((s) => s.id === selectedStage)?.name}</h1></div><div className="battle-mini-stats"><span>☀ <b>{stats.mana}</b></span><span>❤ <b>{stats.health}/{save.settings.baseHealth}</b></span><span>★ <b>{stats.score}</b></span><button className="button primary compact pause-button" disabled={!canPause || paused} onClick={pauseGame}>⏸ หยุด</button><button className="button ghost compact" onClick={() => goPage('stages')}>ออกจากด่าน</button></div></div>
       <div className="battle-layout">
         <section className="game-board-panel"><GameCanvas key={`game-${selectedStage}-${battleRunId}`} stage={selectedStage} onReady={setGame} /><div className="board-footer"><span>🟢 แตะช่องในสนามเพื่อวางผู้พิทักษ์</span><span>ด่าน {selectedStage} · ผีที่เกิด {stats.spawned}/{stats.target}</span></div>          <section className="panel plant-panel"><div className="panel-title"><span>🌱 เลือกผู้พิทักษ์</span><span className="muted-small">แตะเพื่อเลือก</span></div><div className="plant-picker">{PLANTS.map((plant) => { const unlocked = stats.unlockedPlants.includes(plant.id); return <button key={plant.id} disabled={!unlocked} aria-label={unlocked ? `${plant.name} ราคา ${plant.cost} พลังอาคม` : `${plant.name} ยังล็อกอยู่ ต้องตอบถูกต่อเนื่อง ${plant.unlockAtStreak} ข้อ`} className={`plant-card ${selectedPlant === plant.id ? 'chosen' : ''} ${stats.mana < plant.cost ? 'unaffordable' : ''} ${!unlocked ? 'locked' : ''}`} onClick={() => { if (!unlocked) return; setSelectedPlant(plant.id); if (game) game.scene.getScene('GameScene').events.emit('selected-plant', plant.id); }}>{plant.fuseMs ? <span className="plant-portrait plant-emoji" role="img" aria-label={plant.name}>{plant.emoji}</span> : <span className="plant-portrait" style={spriteBackgroundStyle(CHARACTER_FRAMES[plant.id], 46)} role="img" aria-label={plant.name} />}{!unlocked && <span className="plant-lock" aria-hidden="true">🔒</span>}<strong>{plant.name}</strong><small>{unlocked ? plant.role : `ตอบถูกต่อเนื่อง ${plant.unlockAtStreak} ข้อ`}</small><span className="plant-cost">{unlocked ? `☀ ${plant.cost}` : '🔒 ยังไม่ปลดล็อก'}</span></button>; })}</div><p className="selected-tip">{PLANTS.find((p) => p.id === selectedPlant)?.description}</p></section>
         </section>
@@ -261,6 +274,7 @@ export default function App() {
         </aside>
       </div>
       {questionModal && currentQuestion && <div className="modal-backdrop"><section className="quiz-modal" role="dialog" aria-modal="true" aria-label="ตอบคำถาม"><div className="quiz-modal-top"><span className="quiz-sigil">✦</span><div><p className="eyebrow">คำท้าทายจากตำราอาคม</p><h2>ตอบให้ถูกเพื่อรับพลัง!</h2></div><button className="close-modal" disabled={questionAnswer === null} onClick={() => { setQuestionModal(false); game?.scene.getScene('GameScene').scene.resume(); }}>×</button></div><div className="quiz-meta"><span>{currentQuestion.subject}</span><span>{currentQuestion.grade}</span><span>{currentQuestion.difficulty}</span></div><p className="quiz-question-text">{currentQuestion.question}</p><div className="quiz-options">{currentQuestion.choices.map((choice, i) => { const answered = questionAnswer !== null; const isCorrect = i === currentQuestion.answerIndex; return <button key={i} disabled={answered} className={`quiz-option ${answered && isCorrect ? 'correct' : ''} ${answered && questionAnswer === i && !isCorrect ? 'wrong' : ''}`} onClick={() => answerQuestion(i)}><span>{String.fromCharCode(65 + i)}</span>{choice}{answered && isCorrect && <b>✓</b>}</button>; })}</div>{questionAnswer !== null && <div className={`explanation-box ${questionAnswer === currentQuestion.answerIndex ? 'good' : 'try-again'}`}><strong>{questionAnswer === currentQuestion.answerIndex ? '✨ เยี่ยมมาก ตอบถูก!' : '🌱 ไม่เป็นไร ลองเรียนรู้จากเฉลยนะ'}</strong><p>{currentQuestion.explanation || `คำตอบที่ถูกคือ ${currentQuestion.choices[currentQuestion.answerIndex]}`}</p><button className="button primary" onClick={() => { setQuestionModal(false); game?.scene.getScene('GameScene').scene.resume(); }}>กลับไปป้องกันหมู่บ้าน</button></div>}</section></div>}
+      {paused && <div className="modal-backdrop"><section className="result-modal pause-modal" role="dialog" aria-modal="true" aria-labelledby="pause-title"><div className="result-emblem">⏸</div><h2 id="pause-title">หยุดเกมชั่วคราว</h2><p>ผีหยุดรออยู่ พร้อมเมื่อไหร่ก็เล่นต่อได้เลย</p><div className="pause-actions"><button className="button primary" autoFocus onClick={resumeGame}>▶ เล่นต่อ</button><button className="button secondary" onClick={() => startStage(selectedStage)}>↻ เริ่มด่านใหม่</button><button className="button ghost" onClick={() => goPage('stages')}>ออกจากด่าน</button></div></section></div>}
       {battleResult && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true"><div className={`result-emblem ${battleResult.won ? 'victory' : 'defeat'}`}>{battleResult.won ? '🏆' : '🧿'}</div><p className="eyebrow">{battleResult.won ? 'VILLAGE PROTECTED' : 'KEEP PRACTICING'}</p><h2>{battleResult.won ? 'ปกป้องหมู่บ้านสำเร็จ!' : 'พลังอาคมหมดลง…'}</h2><p>{battleResult.won ? 'เหล่าผีถอยกลับไปแล้ว หมู่บ้านปลอดภัยอีกครั้ง' : 'ลองวางผู้พิทักษ์และตอบคำถามให้มากขึ้น แล้วกลับมาสู้อีกครั้ง'}</p>{battleResult.won && <div className="result-stars">{'★'.repeat(starsForResult(true, battleResult.stats.health, save.settings.baseHealth))}{'☆'.repeat(3 - starsForResult(true, battleResult.stats.health, save.settings.baseHealth))}</div>}{newAchievements.length > 0 && <div className="result-achievements" role="status"><strong>ปลดล็อกความสำเร็จใหม่!</strong>{newAchievements.map((a) => <span key={a}>{a}</span>)}</div>}<div className="result-numbers"><div><strong>{battleResult.stats.score}</strong><span>คะแนน</span></div><div><strong>{battleResult.stats.kills}</strong><span>กำจัดผี</span></div><div><strong>{battleResult.stats.health}/{save.settings.baseHealth}</strong><span>พลังฐานเหลือ</span></div></div><div className="result-actions"><button className="button primary" onClick={() => { setBattleResult(null); startStage(selectedStage); }}>↻ เล่นอีกครั้ง</button>{battleResult.won && selectedStage < STAGES.length && selectedStage < save.progress.unlockedStage + 1 && <button className="button secondary" onClick={() => startStage(selectedStage + 1)}>ด่านถัดไป →</button>}<button className="button ghost" onClick={() => goPage('stages')}>กลับหน้าเลือกด่าน</button></div></section></div>}
     </main>}
 

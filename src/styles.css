@@ -688,3 +688,9 @@ option { color: #f4f7fc; background: #101c31; }
 .setting-row input[type="checkbox"] { width: 22px; height: 22px; accent-color: #e8bf67; }
 
 .top-status { position: relative; margin-right: 52px; }
+
+/* Pause */
+.battle-mini-stats .pause-button { min-height: 44px; min-width: 84px; font-size: 14px; }
+.pause-modal { width: min(380px, 100%); }
+.pause-actions { display: grid; gap: 10px; margin-top: 20px; }
+.pause-actions .button { min-height: 48px; font-size: 15px; }
