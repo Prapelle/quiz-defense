@@ -88,8 +88,6 @@ export const GAME_SETTINGS = {
   questionStreakBonus: 10,
   questionStreakEvery: 3,
   enemySpawnMs: 5200,
-  maxEnemies: 14,
-  questionCooldownMs: 900,
   questionIntervalMs: 15000,
   gridRows: 5,
   gridCols: 9,

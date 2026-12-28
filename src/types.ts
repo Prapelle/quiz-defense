@@ -54,8 +54,6 @@ export interface GameSettings {
   questionStreakBonus: number;
   questionStreakEvery: number;
   enemySpawnMs: number;
-  maxEnemies: number;
-  questionCooldownMs: number;
   soundMuted: boolean;
   /** 0–1 */
   musicVolume: number;

@@ -28,8 +28,6 @@ const initialSave = (): GameSave => ({
     questionStreakBonus: GAME_SETTINGS.questionStreakBonus,
     questionStreakEvery: GAME_SETTINGS.questionStreakEvery,
     enemySpawnMs: GAME_SETTINGS.enemySpawnMs,
-    maxEnemies: GAME_SETTINGS.maxEnemies,
-    questionCooldownMs: GAME_SETTINGS.questionCooldownMs,
     soundMuted: false,
     musicVolume: 0.45,
     sfxVolume: 0.8,
