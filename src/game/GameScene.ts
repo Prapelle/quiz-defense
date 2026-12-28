@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { GAME_SETTINGS, GHOST_ABILITY, GHOSTS, BOSSES, PLANTS, STAGES, type GhostConfig, type PlantConfig, type PlantId, type GhostId, type BossConfig } from './config';
 import { CHARACTER_ATLAS_DATA_URL, CHARACTER_FRAME_SIZE, CHARACTER_FRAMES } from '../data/characterAtlas';
 import { BOSS_ART, bossArtUrl, bossTextureKey, ghostArtUrl, ghostTextureKey, ghostWalkTextureKey, GHOST_WALK, walkFrameAt, type GhostWalkSheet } from '../data/ghostArt';
-import { PLANT_ANIM, plantAnimTextureKey, plantFrameAt, type PlantAnimSheet } from '../data/plantArt';
+import { PLANT_ANIM, plantAnimTextureKey, fuseFrameAt, plantFrameAt, type PlantAnimSheet } from '../data/plantArt';
 import { baseDamageForLeak, isGhostUntargetable, resolvePlantUnlocks, resolveQuizAnswer, smokeDamage } from './rules';
 import type { GameSettings } from '../types';
 
@@ -275,10 +275,10 @@ export class GameScene extends Phaser.Scene {
     const hasPlantFrame = Object.prototype.hasOwnProperty.call(CHARACTER_FRAMES, config.id);
     const plantFrame = hasPlantFrame ? CHARACTER_FRAMES[config.id] : 0;
     const anim = this.textures.exists(plantAnimTextureKey(config.id)) ? PLANT_ANIM[config.id] : undefined;
-    const sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Text | Phaser.GameObjects.Graphics = config.fuseMs
-      ? this.drawBombPot(px, py)
-      : anim
+    const sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Text | Phaser.GameObjects.Graphics = anim
       ? this.add.image(px, py, plantAnimTextureKey(config.id), 0).setScale(anim.height / anim.frameHeight).setOrigin(0.5, 1 - anim.footY / anim.height).setDepth(5)
+      : config.fuseMs
+      ? this.drawBombPot(px, py)
       : this.textures.exists('character-atlas') && hasPlantFrame
         ? this.add.image(px, py, 'character-atlas', plantFrame).setDisplaySize(config.id === 'ward' ? 60 : 56, 56).setDepth(5)
         : this.add.text(px, py, config.emoji, { fontFamily: 'Apple Color Emoji, Segoe UI Emoji, sans-serif', fontSize: config.id === 'ward' ? '48px' : '42px', stroke: '#112236', strokeThickness: 2 }).setOrigin(0.5).setDepth(5);
@@ -374,6 +374,7 @@ export class GameScene extends Phaser.Scene {
   private updatePlant(plant: PlantUnit, now: number): void {
     if (plant.explodeAt !== undefined) {
       if (now >= plant.explodeAt) this.explodeBomb(plant);
+      else if (plant.anim?.burnsDown && plant.sprite instanceof Phaser.GameObjects.Image) plant.sprite.setFrame(fuseFrameAt(plant.anim, plant.explodeAt - now, plant.config.fuseMs ?? 1));
       return;
     }
     const charmed = plant.charmedUntil > now;
@@ -391,17 +392,21 @@ export class GameScene extends Phaser.Scene {
       hpBar.fillStyle(colour, 1).fillRoundedRect(plant.x - 20, barY, 40 * ratio, 5, 2);
     }
     if (plant.config.manaEveryMs && now - plant.lastAction >= plant.config.manaEveryMs) {
-      plant.lastAction = now;
+      plant.lastAction = now; plant.lastShotAt = now;
       const manaGain = plant.config.manaGain ?? 0;
       this.mana += manaGain;
       this.game.events.emit('toast', `${plant.config.name}สร้างพลังอาคม +${manaGain}`);
       this.pushStats();
     }
     if (charmed) return;
+    if (!plant.config.attackDamage) {
+      this.animatePlant(plant, now, plant.config.manaEveryMs ? plant.config.manaEveryMs - (now - plant.lastAction) : undefined);
+      return;
+    }
     // Headless ghost (fear): protectors nearby attack at half speed.
     const afraid = this.ghosts.some((g) => g.config.ability === 'fear' && Math.hypot(g.x - plant.x, g.y - plant.y) <= GHOST_ABILITY.fearRadius);
     const attackMs = plant.config.attackMs * (afraid ? GHOST_ABILITY.fearAttackSlowdown : 1);
-    const untilShot = plant.config.attackDamage ? attackMs - (now - plant.lastAction) : Infinity;
+    const untilShot = attackMs - (now - plant.lastAction);
     // Look for a target slightly early so the wind-up plays only when a shot is really coming.
     if (untilShot > (plant.anim ? plant.anim.windupFrames * plant.anim.actionMs : 0)) { this.animatePlant(plant, now); return; }
     const target = this.ghosts.find((g) => g.row === plant.row && g.x < plant.x + plant.config.attackRange && g.x > plant.x + 15 && !isGhostUntargetable(g.config.ability, g.abilityUntil, now));
@@ -555,6 +560,7 @@ export class GameScene extends Phaser.Scene {
   private damagePlant(plant: PlantUnit, damage: number): void {
     if (!this.plants.includes(plant)) return;
     plant.hp -= damage;
+    if (plant.anim?.strikeOnHit) plant.lastShotAt = this.simulationTime;
     plant.sprite.setAlpha(0.62);
     this.time.delayedCall(100, () => { if (plant.sprite.active) plant.sprite.setAlpha(1); });
     if (plant.hp <= 0) this.removePlant(plant);
