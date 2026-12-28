@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_SETTINGS, GHOST_ABILITY, GHOSTS, BOSSES, PLANTS, STAGES, type GhostConfig, type PlantConfig, type PlantId, type GhostId, type BossConfig } from './config';
+import { GAME_SETTINGS, GHOST_ABILITY, GHOSTS, BOSSES, PLANTS, STAGES, type GhostConfig, type PlantConfig, type PlantId, type GhostId, type BossConfig, WATER_SURGE } from './config';
 import { CHARACTER_ATLAS_DATA_URL, CHARACTER_FRAME_SIZE, CHARACTER_FRAMES } from '../data/characterAtlas';
 import { BOSS_ANIM, BOSS_ART, bossAnimTextureKey, bossArtUrl, bossTextureKey, castFrameAt, type BossAnimSheet, ghostArtUrl, ghostTextureKey, ghostWalkTextureKey, GHOST_WALK, walkFrameAt, type GhostWalkSheet } from '../data/ghostArt';
 import { SCENE_ART, sceneArtFor, sceneArtUrl, sceneTextureKey } from '../data/sceneArt';
@@ -335,7 +335,8 @@ export class GameScene extends Phaser.Scene {
       plant.lastAction = now; plant.lastShotAt = now;
       const manaGain = plant.config.manaGain ?? 0;
       this.mana += manaGain;
-      this.game.events.emit('toast', `${plant.config.name}สร้างพลังอาคม +${manaGain}`);
+      // Shown at the flower: with several lotuses a screen-wide message each time would never stop.
+      this.floatText(plant.x, plant.y - 46, `☀ +${manaGain}`, '#ffdc79');
       this.pushStats();
     }
     if (charmed) return;
@@ -354,7 +355,7 @@ export class GameScene extends Phaser.Scene {
     plant.lastAction = now; plant.lastShotAt = now;
     this.animatePlant(plant, now);
     const muzzle = plant.anim?.muzzle ?? { x: 22, y: -7 };
-    const circle = this.add.circle(plant.x + muzzle.x, plant.y + muzzle.y, 6, afraid ? 0xb7a9d6 : 0x9aebff).setStrokeStyle(2, 0xe7fcff).setDepth(8);
+    const circle = this.add.circle(plant.x + muzzle.x, plant.y + muzzle.y, plant.config.slowMs ? 8 : 6, afraid ? 0xb7a9d6 : plant.config.slowMs ? 0xc06bff : 0x9aebff).setStrokeStyle(2, plant.config.slowMs ? 0xf2d9ff : 0xe7fcff).setDepth(8);
     this.sfx('shoot');
     this.projectiles.push({ circle, x: plant.x + muzzle.x, y: plant.y + muzzle.y, target, speed: 420, damage: plant.config.attackDamage, splash: plant.config.splashRadius ?? 0, slowMs: plant.config.slowMs });
   }
@@ -430,7 +431,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private floatLabel(ghost: GhostUnit, text: string, color: string): void {
-    const label = this.add.text(ghost.x, ghost.y - (ghost.walk ? Math.round(ghost.sprite.displayHeight * ghost.sprite.originY) + 14 : 46), text, { fontFamily: 'Tahoma, Arial, sans-serif', fontSize: '14px', color, fontStyle: 'bold', stroke: '#1b1426', strokeThickness: 3 }).setOrigin(0.5).setDepth(14);
+    this.floatText(ghost.x, ghost.y - (ghost.walk ? Math.round(ghost.sprite.displayHeight * ghost.sprite.originY) + 14 : 46), text, color);
+  }
+
+  private floatText(x: number, y: number, text: string, color: string): void {
+    const label = this.add.text(x, y, text, { fontFamily: 'Tahoma, Arial, sans-serif', fontSize: '14px', color, fontStyle: 'bold', stroke: '#1b1426', strokeThickness: 3 }).setOrigin(0.5).setDepth(14);
     this.tweens.add({ targets: label, y: label.y - 22, alpha: 0, duration: 700, onComplete: () => label.destroy() });
   }
 
@@ -494,12 +499,12 @@ export class GameScene extends Phaser.Scene {
       this.tweens.add({ targets: ring, scaleX: 14, scaleY: 1.4, alpha: 0, duration: 700, onComplete: () => ring.destroy() });
       this.game.events.emit('toast', '👻 ผีตายทั้งกลมคร่ำครวญ! ผู้พิทักษ์ในเลนถูกสะกด หยุดโจมตี 3 วินาที');
     }
-    if (ghost.boss?.ability === 'waterSurge' && ghost.bossAbilityElapsed >= 3200) {
+    if (ghost.boss?.ability === 'waterSurge' && ghost.bossAbilityElapsed >= WATER_SURGE.everyMs) {
       ghost.bossAbilityElapsed = 0;
       ghost.castAt = now;
       const pulse = this.add.circle(640, 330, 30, 0x45c9ff, 0.18).setStrokeStyle(5, 0x8ce8ff, 0.85).setDepth(15);
       this.tweens.add({ targets: pulse, scaleX: 19, scaleY: 8, alpha: 0, duration: 650, onComplete: () => pulse.destroy() });
-      for (const plant of [...this.plants]) this.damagePlant(plant, 14);
+      for (const plant of [...this.plants]) this.damagePlant(plant, WATER_SURGE.damage);
       this.game.events.emit('toast', '🌊 ผีพรายปล่อยคลื่นน้ำโจมตีผู้พิทักษ์ทั่วแผนที่!');
     }
 
