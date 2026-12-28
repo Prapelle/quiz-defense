@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_SETTINGS, GHOST_ABILITY, GHOSTS, BOSSES, PLANTS, STAGES, type GhostConfig, type PlantConfig, type PlantId, type GhostId, type BossConfig } from './config';
 import { CHARACTER_ATLAS_DATA_URL, CHARACTER_FRAME_SIZE, CHARACTER_FRAMES } from '../data/characterAtlas';
-import { BOSS_ART, bossArtUrl, bossTextureKey, ghostArtUrl, ghostTextureKey } from '../data/ghostArt';
+import { BOSS_ART, bossArtUrl, bossTextureKey, ghostArtUrl, ghostTextureKey, ghostWalkTextureKey, GHOST_WALK, walkFrameAt, type GhostWalkSheet } from '../data/ghostArt';
 import { baseDamageForLeak, isGhostUntargetable, resolvePlantUnlocks, resolveQuizAnswer, smokeDamage } from './rules';
 import type { GameSettings } from '../types';
 
@@ -21,7 +21,7 @@ export interface GameStats {
   status: 'playing' | 'won' | 'lost';
 }
 interface PlantUnit { config: PlantConfig; row: number; col: number; x: number; y: number; hp: number; sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Text | Phaser.GameObjects.Graphics; lastAction: number; charmedUntil: number; explodeAt?: number; }
-interface GhostUnit { config: GhostConfig; row: number; x: number; y: number; hp: number; sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Text; baseScaleX: number; baseScaleY: number; slowUntil: number; lastAttack: number; boss?: BossConfig; bossAbilityElapsed?: number; tigerForm?: boolean; nextAbilityAt: number; abilityUntil: number; vanishUsed: boolean; }
+interface GhostUnit { config: GhostConfig; row: number; x: number; y: number; hp: number; sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Text; baseScaleX: number; baseScaleY: number; slowUntil: number; lastAttack: number; boss?: BossConfig; bossAbilityElapsed?: number; tigerForm?: boolean; nextAbilityAt: number; abilityUntil: number; vanishUsed: boolean; walk?: GhostWalkSheet; walkedMs?: number; }
 interface Projectile { circle: Phaser.GameObjects.Arc; x: number; y: number; target: GhostUnit; speed: number; damage: number; splash: number; slowMs?: number; }
 
 export class GameScene extends Phaser.Scene {
@@ -61,6 +61,10 @@ export class GameScene extends Phaser.Scene {
       frameHeight: CHARACTER_FRAME_SIZE,
     });
     for (const ghost of GHOSTS) this.load.image(ghostTextureKey(ghost.id), ghostArtUrl(ghost.id));
+    for (const ghost of GHOSTS) {
+      const walk = GHOST_WALK[ghost.id];
+      if (walk) this.load.spritesheet(ghostWalkTextureKey(ghost.id), walk.url, { frameWidth: walk.frameWidth, frameHeight: walk.frameHeight });
+    }
     for (const art of BOSS_ART) this.load.image(bossTextureKey(art), bossArtUrl(art));
   }
 
@@ -328,11 +332,13 @@ export class GameScene extends Phaser.Scene {
     const row = Math.floor(Math.random() * GAME_SETTINGS.gridRows);
     const x = 1150;
     const y = 154 + row * 83;
-    const sprite = this.makeArtSprite(ghostTextureKey(id), x, y, GameScene.GHOST_HEIGHT, config.emoji, config.size, 6);
+    // Use the walk sheet when it loaded; otherwise fall back to the single painted image.
+    const walk = this.textures.exists(ghostWalkTextureKey(id)) ? GHOST_WALK[id] : undefined;
+    const sprite = this.makeArtSprite(walk ? ghostWalkTextureKey(id) : ghostTextureKey(id), x, y, GameScene.GHOST_HEIGHT, config.emoji, config.size, 6);
     sprite.setData('hpBar', this.add.graphics().setDepth(7));
-    this.tweens.add({ targets: sprite, angle: { from: -3, to: 3 }, duration: 520 + Math.round(Math.random() * 260), yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    if (!walk) this.tweens.add({ targets: sprite, angle: { from: -3, to: 3 }, duration: 520 + Math.round(Math.random() * 260), yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     const now = this.simulationTime;
-    this.ghosts.push({ config, row, x, y, hp: config.hp, sprite, baseScaleX: sprite.scaleX, baseScaleY: sprite.scaleY, slowUntil: 0, lastAttack: 0, nextAbilityAt: now + this.firstAbilityDelay(config), abilityUntil: 0, vanishUsed: false });
+    this.ghosts.push({ config, row, x, y, hp: config.hp, sprite, baseScaleX: sprite.scaleX, baseScaleY: sprite.scaleY, slowUntil: 0, lastAttack: 0, nextAbilityAt: now + this.firstAbilityDelay(config), abilityUntil: 0, vanishUsed: false, walk, walkedMs: 0 });
     this.sfx('ghost-spawn');
     this.spawned += 1;
     this.pushStats();
@@ -485,6 +491,11 @@ export class GameScene extends Phaser.Scene {
       const slowFactor = ghost.slowUntil > now ? 0.43 : 1;
       ghost.x -= ghost.config.speed * slowFactor * delta / 1000;
       ghost.sprite.setX(ghost.x);
+      // Driven by simulation time, so the walk follows game speed, slows and pauses, and stops at a blocker.
+      if (ghost.walk && ghost.sprite instanceof Phaser.GameObjects.Image) {
+        ghost.walkedMs = (ghost.walkedMs ?? 0) + slowFactor * delta;
+        ghost.sprite.setFrame(walkFrameAt(ghost.walk, ghost.walkedMs));
+      }
       if (ghost.x < 80) {
         this.health -= baseDamageForLeak(Boolean(ghost.boss));
         this.health = Math.max(0, this.health);
