@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_SETTINGS, GHOST_ABILITY, GHOSTS, BOSSES, PLANTS, STAGES, type GhostConfig, type PlantConfig, type PlantId, type GhostId, type BossConfig } from './config';
 import { CHARACTER_ATLAS_DATA_URL, CHARACTER_FRAME_SIZE, CHARACTER_FRAMES } from '../data/characterAtlas';
-import { BOSS_ART, bossArtUrl, bossTextureKey, ghostArtUrl, ghostTextureKey, ghostWalkTextureKey, GHOST_WALK, walkFrameAt, type GhostWalkSheet } from '../data/ghostArt';
+import { BOSS_ANIM, BOSS_ART, bossAnimTextureKey, bossArtUrl, bossTextureKey, castFrameAt, type BossAnimSheet, ghostArtUrl, ghostTextureKey, ghostWalkTextureKey, GHOST_WALK, walkFrameAt, type GhostWalkSheet } from '../data/ghostArt';
 import { PLANT_ANIM, plantAnimTextureKey, fuseFrameAt, plantFrameAt, type PlantAnimSheet } from '../data/plantArt';
 import { baseDamageForLeak, isGhostUntargetable, resolvePlantUnlocks, resolveQuizAnswer, smokeDamage } from './rules';
 import type { GameSettings } from '../types';
@@ -22,7 +22,7 @@ export interface GameStats {
   status: 'playing' | 'won' | 'lost';
 }
 interface PlantUnit { config: PlantConfig; row: number; col: number; x: number; y: number; hp: number; sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Text | Phaser.GameObjects.Graphics; lastAction: number; charmedUntil: number; explodeAt?: number; anim?: PlantAnimSheet; lastShotAt?: number; }
-interface GhostUnit { config: GhostConfig; row: number; x: number; y: number; hp: number; sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Text; baseScaleX: number; baseScaleY: number; slowUntil: number; lastAttack: number; boss?: BossConfig; bossAbilityElapsed?: number; tigerForm?: boolean; nextAbilityAt: number; abilityUntil: number; vanishUsed: boolean; walk?: GhostWalkSheet; walkedMs?: number; }
+interface GhostUnit { config: GhostConfig; row: number; x: number; y: number; hp: number; sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Text; baseScaleX: number; baseScaleY: number; slowUntil: number; lastAttack: number; boss?: BossConfig; bossAbilityElapsed?: number; tigerForm?: boolean; nextAbilityAt: number; abilityUntil: number; vanishUsed: boolean; walk?: GhostWalkSheet; walkedMs?: number; bossAnim?: BossAnimSheet; castAt?: number; }
 interface Projectile { circle: Phaser.GameObjects.Arc; x: number; y: number; target: GhostUnit; speed: number; damage: number; splash: number; slowMs?: number; }
 
 export class GameScene extends Phaser.Scene {
@@ -70,7 +70,11 @@ export class GameScene extends Phaser.Scene {
       const anim = PLANT_ANIM[plant.id];
       if (anim) this.load.spritesheet(plantAnimTextureKey(plant.id), anim.url, { frameWidth: anim.frameWidth, frameHeight: anim.frameHeight });
     }
-    for (const art of BOSS_ART) this.load.image(bossTextureKey(art), bossArtUrl(art));
+    for (const art of BOSS_ART) {
+      this.load.image(bossTextureKey(art), bossArtUrl(art));
+      const anim = BOSS_ANIM[art];
+      if (anim) this.load.spritesheet(bossAnimTextureKey(art), anim.url, { frameWidth: anim.frameWidth, frameHeight: anim.frameHeight });
+    }
   }
 
   create(): void {
@@ -354,16 +358,30 @@ export class GameScene extends Phaser.Scene {
     this.pushStats();
   }
 
+  /** The animated sheet for a boss artwork, if it loaded; otherwise the painted still is used. */
+  private bossAnimFor(art: string): BossAnimSheet | undefined {
+    return this.textures.exists(bossAnimTextureKey(art)) ? BOSS_ANIM[art] : undefined;
+  }
+
+  /** Boss artwork at `scale` of full boss size, standing where the painted still would. */
+  private makeBossSprite(art: string, x: number, y: number, scale: number, emoji: string, emojiSize: number, depth: number): Phaser.GameObjects.Image | Phaser.GameObjects.Text {
+    const anim = this.bossAnimFor(art);
+    const sprite = this.makeArtSprite(anim ? bossAnimTextureKey(art) : bossTextureKey(art), x, y, (anim?.height ?? GameScene.BOSS_HEIGHT) * scale, emoji, emojiSize, depth);
+    if (anim) sprite.setOrigin(0.5, 1 - anim.footY / anim.height);
+    return sprite;
+  }
+
   private spawnBoss(boss: BossConfig): void {
     const row = Math.floor(Math.random() * GAME_SETTINGS.gridRows);
     const x = 1150;
     const y = 154 + row * 83;
-    const sprite = this.makeArtSprite(bossTextureKey(boss.art), x, y, GameScene.BOSS_HEIGHT, boss.emoji, 58, 10);
+    const sprite = this.makeBossSprite(boss.art, x, y, 1, boss.emoji, 58, 10);
+    const bossAnim = this.bossAnimFor(boss.art);
     sprite.setData('hpBar', this.add.graphics().setDepth(11));
-    this.tweens.add({ targets: sprite, angle: { from: -4, to: 4 }, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    if (!bossAnim) this.tweens.add({ targets: sprite, angle: { from: -4, to: 4 }, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     sprite.setData('bossName', this.add.text(x, y - 49, boss.name, { fontFamily: 'Tahoma, Arial, sans-serif', fontSize: '15px', color: '#ffe7a3', fontStyle: 'bold', stroke: '#20132c', strokeThickness: 4 }).setOrigin(0.5).setDepth(12));
     const config: GhostConfig = { id: 'pret', name: boss.name, emoji: boss.emoji, hp: boss.hp, speed: boss.speed, damage: boss.damage, reward: boss.reward, description: boss.description, size: 58 };
-    this.ghosts.push({ config, row, x, y, hp: boss.hp, sprite, baseScaleX: sprite.scaleX, baseScaleY: sprite.scaleY, slowUntil: 0, lastAttack: 0, boss, bossAbilityElapsed: 0, tigerForm: false, nextAbilityAt: Number.POSITIVE_INFINITY, abilityUntil: 0, vanishUsed: false });
+    this.ghosts.push({ config, row, x, y, hp: boss.hp, sprite, baseScaleX: sprite.scaleX, baseScaleY: sprite.scaleY, slowUntil: 0, lastAttack: 0, boss, bossAbilityElapsed: 0, tigerForm: false, nextAbilityAt: Number.POSITIVE_INFINITY, abilityUntil: 0, vanishUsed: false, walk: bossAnim, bossAnim });
     this.spawned += 1;
     this.sfx('boss');
     this.game.events.emit('toast', `⚠ บอสปรากฏตัว: ${boss.name}!`);
@@ -506,9 +524,15 @@ export class GameScene extends Phaser.Scene {
       ghost.walkedMs = (ghost.walkedMs ?? 0) + slowFactor * delta;
       ghost.sprite.setFrame(walkFrameAt(ghost.walk, ghost.walkedMs));
     }
+    if (ghost.bossAnim && ghost.castAt !== undefined && ghost.sprite instanceof Phaser.GameObjects.Image) {
+      const castFrame = castFrameAt(ghost.bossAnim, now - ghost.castAt);
+      ghost.sprite.setFrame(castFrame ?? walkFrameAt(ghost.bossAnim, ghost.walkedMs ?? 0));
+      if (castFrame === undefined) ghost.castAt = undefined;
+    }
     if (blocker) {
       if (now - ghost.lastAttack > 920) {
         ghost.lastAttack = now;
+        if (ghost.bossAnim?.castOnAttack) ghost.castAt = now;
         // Lunge forward briefly as the attack animation.
         this.tweens.add({ targets: ghost.sprite, x: ghost.x - 10, duration: 110, yoyo: true, ease: 'Quad.out' });
         const damage = Math.min(blocker.hp, ghost.config.damage);
@@ -533,14 +557,15 @@ export class GameScene extends Phaser.Scene {
       }
     }
     const hpBar = ghost.sprite.getData('hpBar') as Phaser.GameObjects.Graphics | undefined;
-    if (hpBar) { const width = ghost.boss ? 110 : 40; const height = ghost.boss ? 9 : 5; const barY = ghost.y - Math.round(ghost.sprite.displayHeight * ghost.sprite.originY) - 6; hpBar.clear(); hpBar.fillStyle(0x2a2030).fillRoundedRect(ghost.x - width / 2, barY, width, height, 3); hpBar.fillStyle(ghost.boss ? 0xffbd55 : 0xf27683).fillRoundedRect(ghost.x - width / 2, barY, width * Math.max(0, ghost.hp) / ghost.config.hp, height, 3); }
-    (ghost.sprite.getData('bossName') as Phaser.GameObjects.Text | undefined)?.setPosition(ghost.x, ghost.y - Math.round(ghost.sprite.displayHeight / 2) - 20);
+    if (hpBar) { const width = ghost.boss ? 110 : 40; const height = ghost.boss ? 9 : 5; const barY = ghost.y - (ghost.boss ? GameScene.BOSS_HEIGHT / 2 : Math.round(ghost.sprite.displayHeight * ghost.sprite.originY)) - 6; hpBar.clear(); hpBar.fillStyle(0x2a2030).fillRoundedRect(ghost.x - width / 2, barY, width, height, 3); hpBar.fillStyle(ghost.boss ? 0xffbd55 : 0xf27683).fillRoundedRect(ghost.x - width / 2, barY, width * Math.max(0, ghost.hp) / ghost.config.hp, height, 3); }
+    (ghost.sprite.getData('bossName') as Phaser.GameObjects.Text | undefined)?.setPosition(ghost.x, ghost.y - GameScene.BOSS_HEIGHT / 2 - 20);
   }
 
   private updateBossAbility(ghost: GhostUnit, delta: number, now: number): void {
     ghost.bossAbilityElapsed = (ghost.bossAbilityElapsed ?? 0) + delta;
     if (ghost.boss?.ability === 'charm' && ghost.bossAbilityElapsed >= 6000) {
       ghost.bossAbilityElapsed = 0;
+      ghost.castAt = now;
       const victims = this.plants.filter((p) => p.row === ghost.row);
       for (const plant of victims) plant.charmedUntil = Math.max(plant.charmedUntil, now + 3000);
       const ring = this.add.circle(ghost.x, ghost.y, 30, 0xff9be6, 0.16).setStrokeStyle(4, 0xffc4f0, 0.9).setDepth(15);
@@ -549,6 +574,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (ghost.boss?.ability === 'waterSurge' && ghost.bossAbilityElapsed >= 3200) {
       ghost.bossAbilityElapsed = 0;
+      ghost.castAt = now;
       const pulse = this.add.circle(640, 330, 30, 0x45c9ff, 0.18).setStrokeStyle(5, 0x8ce8ff, 0.85).setDepth(15);
       this.tweens.add({ targets: pulse, scaleX: 19, scaleY: 8, alpha: 0, duration: 650, onComplete: () => pulse.destroy() });
       for (const plant of [...this.plants]) this.damagePlant(plant, 14);
@@ -612,8 +638,11 @@ export class GameScene extends Phaser.Scene {
       ghost.config.speed = 18;
       ghost.config.damage = 42;
       if (ghost.sprite instanceof Phaser.GameObjects.Image && this.textures.exists(bossTextureKey('saming-tiger'))) {
-        ghost.sprite.setTexture(bossTextureKey('saming-tiger'));
-        ghost.sprite.setScale(GameScene.BOSS_HEIGHT / ghost.sprite.height);
+        const tiger = this.bossAnimFor('saming-tiger');
+        ghost.sprite.setTexture(tiger ? bossAnimTextureKey('saming-tiger') : bossTextureKey('saming-tiger'), tiger ? 0 : undefined);
+        ghost.sprite.setScale((tiger?.height ?? GameScene.BOSS_HEIGHT) / ghost.sprite.height);
+        ghost.sprite.setOrigin(0.5, tiger ? 1 - tiger.footY / tiger.height : 0.5);
+        ghost.walk = tiger; ghost.bossAnim = tiger; ghost.castAt = undefined;
       } else if (ghost.sprite instanceof Phaser.GameObjects.Text) {
         ghost.sprite.setText('🐅').setFontSize('68px');
       }
@@ -624,10 +653,11 @@ export class GameScene extends Phaser.Scene {
         const row = (ghost.row + i + 1) % GAME_SETTINGS.gridRows;
         const x = Math.min(1125, ghost.x + 35 + i * 24);
         const y = 154 + row * 83;
-        const minionSprite = this.makeArtSprite(bossTextureKey('saming-tiger'), x, y, 64, '🐅', 30, 6);
+        const minionSprite = this.makeBossSprite('saming-tiger', x, y, 64 / GameScene.BOSS_HEIGHT, '🐅', 30, 6);
+        const minionAnim = this.bossAnimFor('saming-tiger');
         minionSprite.setData('hpBar', this.add.graphics().setDepth(7));
         const minionConfig: GhostConfig = { id: 'kongkoi', name: 'เสือบริวาร', emoji: '🐅', hp: 95, speed: 23, damage: 9, reward: 0, description: 'เสือบริวารที่ผีสมิงเรียกมา', size: 30 };
-        this.ghosts.push({ config: minionConfig, row, x, y, hp: minionConfig.hp, sprite: minionSprite, baseScaleX: minionSprite.scaleX, baseScaleY: minionSprite.scaleY, slowUntil: 0, lastAttack: 0, nextAbilityAt: Number.POSITIVE_INFINITY, abilityUntil: 0, vanishUsed: false });
+        this.ghosts.push({ config: minionConfig, row, x, y, hp: minionConfig.hp, sprite: minionSprite, baseScaleX: minionSprite.scaleX, baseScaleY: minionSprite.scaleY, slowUntil: 0, lastAttack: 0, nextAbilityAt: Number.POSITIVE_INFINITY, abilityUntil: 0, vanishUsed: false, walk: minionAnim, bossAnim: minionAnim });
       }
       return;
     }
