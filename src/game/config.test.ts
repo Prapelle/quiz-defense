@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOSSES, GAME_SETTINGS, GHOST_ABILITY, GHOSTS, PLANTS, STAGES } from './config';
+import { BOSSES, GAME_SETTINGS, GHOST_ABILITY, GHOSTS, PLANTS, STAGES, WATER_SURGE } from './config';
 
 describe('game configuration', () => {
   it('starts with 200 mana and grants 5 mana for each ghost defeated', () => {
@@ -11,9 +11,9 @@ describe('game configuration', () => {
     expect(GAME_SETTINGS.questionIntervalMs).toBe(15000);
   });
 
-  it('sets the lotus to generate 10 mana every five seconds', () => {
+  it('sets the lotus to generate 10 mana every three seconds', () => {
     const lotus = PLANTS.find((plant) => plant.id === 'lotus')!;
-    expect(lotus.manaEveryMs).toBe(5000);
+    expect(lotus.manaEveryMs).toBe(3000);
     expect(lotus.manaGain).toBe(10);
     expect(lotus.description).toContain('+10');
   });
@@ -55,6 +55,10 @@ describe('game configuration', () => {
     expect(fireLotus.fuseMs).toBe(3000);
     expect(fireLotus.splashRadius).toBe(1);
     expect(fireLotus.attackDamage).toBeGreaterThan(kumarn.attackDamage * 3);
+  });
+
+  it('lets every protector survive at least 30 seconds of water surges alone', () => {
+    for (const plant of PLANTS) expect(Math.ceil(plant.hp / WATER_SURGE.damage) * WATER_SURGE.everyMs, plant.id).toBeGreaterThanOrEqual(30000);
   });
 
   it('defines increasing wave difficulty across stages', () => {

@@ -51,6 +51,9 @@ export interface BossConfig {
   art: string;
 }
 
+/** Phrai's wave hits every protector on the map, so it has to stay a slow drain rather than a wipe. */
+export const WATER_SURGE = { everyMs: 6000, damage: 6 } as const;
+
 export const BOSSES: BossConfig[] = [
   { stage: 3, name: 'ผีตายทั้งกลม', emoji: '👻', hp: 720, speed: 7, damage: 18, reward: 120, description: 'บอสประจำด่าน 3 — ส่งเสียงคร่ำครวญสะกดผู้พิทักษ์ทั้งเลนให้หยุดโจมตี 3 วินาที', ability: 'charm', art: 'tai-thang-klom' },
   { stage: 6, name: 'ผีพรายเจ้าแม่น้ำ', emoji: '🌊', hp: 1250, speed: 6, damage: 24, reward: 220, description: 'โจมตีน้ำเป็นระลอก สร้างความเสียหายแก่ผู้พิทักษ์ทั่วทั้งแผนที่', ability: 'waterSurge', art: 'phrai' },
@@ -98,8 +101,8 @@ export const GAME_SETTINGS = {
 
 export const PLANTS: PlantConfig[] = [
   { id: 'kumarn', name: 'กุมารวิญญาณ', emoji: '🧒🏻', cost: 75, unlockAtStreak: 0, hp: 40, role: 'โจมตีระยะไกล', description: 'ร่ายไฟอาคมจากเทียน ยิงผีจากระยะไกลในเลนเดียวกัน', attackDamage: 28, attackRange: 700, attackMs: 1800 },
-  { id: 'lotus', name: 'ดอกบัวอาคม', emoji: '🪷', cost: 50, unlockAtStreak: 0, hp: 45, role: 'สร้างพลังอาคม', description: 'เก็บพลังเวท สร้างพลังอาคม +10 ทุก 5 วินาที', attackDamage: 0, attackRange: 0, attackMs: 0, manaEveryMs: 5000, manaGain: 10 },
-  { id: 'bindLotus', name: 'บัวสะกดวิญญาณ', emoji: '🪻', cost: 100, unlockAtStreak: 2, hp: 45, role: 'ลดความเร็ว', description: 'สร้างความเสียหายเล็กน้อยพร้อมสะกดผีให้ช้าลง', attackDamage: 10, attackRange: 680, attackMs: 2200, slowMs: 2800 },
+  { id: 'lotus', name: 'ดอกบัวอาคม', emoji: '🪷', cost: 50, unlockAtStreak: 0, hp: 45, role: 'สร้างพลังอาคม', description: 'เก็บพลังเวท สร้างพลังอาคม +10 ทุก 3 วินาที', attackDamage: 0, attackRange: 0, attackMs: 0, manaEveryMs: 3000, manaGain: 10 },
+  { id: 'bindLotus', name: 'บัวสะกดวิญญาณ', emoji: '🪻', cost: 100, unlockAtStreak: 2, hp: 45, role: 'โจมตี + ทำให้ช้า', description: 'สะบัดเถาวัลย์โจมตีผี พร้อมสะกดให้เดินช้าลง', attackDamage: 18, attackRange: 680, attackMs: 2000, slowMs: 2800 },
   { id: 'ward', name: 'เสาหลักอาคม', emoji: '🗿', cost: 125, unlockAtStreak: 3, hp: 180, role: 'ป้องกัน', description: 'รับการโจมตีแทนแนวหลัง', attackDamage: 0, attackRange: 0, attackMs: 0 },
   { id: 'fireLotus', name: 'ระเบิดอาคม', emoji: '🏺', cost: 150, unlockAtStreak: 4, hp: 90, role: 'ระเบิดพื้นที่', description: 'วางลงบนช่องแล้วระเบิดใน 3 วินาที สร้างความเสียหายแก่ผีในช่องรอบข้าง 1 ช่อง', attackDamage: 90, attackRange: 0, attackMs: 0, splashRadius: 1, fuseMs: 3000 },
 ];
