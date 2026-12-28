@@ -16,9 +16,9 @@ export const BOSS_ART = ['tai-thang-klom', 'phrai', 'saming', 'saming-tiger'] as
  * Ghosts with a walk-cycle sprite sheet (frames in one row, facing left).
  * Any ghost not listed here keeps its single painted image.
  */
-export interface GhostWalkSheet { url: string; frameWidth: number; frameHeight: number; frames: number; frameMs: number; }
+export interface GhostWalkSheet { url: string; frameWidth: number; frameHeight: number; frames: number; frameMs: number; /** On-screen height in px. */ height: number; }
 export const GHOST_WALK: Partial<Record<GhostId, GhostWalkSheet>> = {
-  pret: { url: './ghosts/pret-walk.webp', frameWidth: 114, frameHeight: 192, frames: 12, frameMs: 170 },
+  pret: { url: './ghosts/pret-walk.webp', frameWidth: 114, frameHeight: 192, frames: 12, frameMs: 95, height: 112 },
 };
 export const ghostWalkTextureKey = (id: GhostId): string => `ghost-walk-${id}`;
 
