@@ -334,7 +334,9 @@ export class GameScene extends Phaser.Scene {
     const y = 154 + row * 83;
     // Use the walk sheet when it loaded; otherwise fall back to the single painted image.
     const walk = this.textures.exists(ghostWalkTextureKey(id)) ? GHOST_WALK[id] : undefined;
-    const sprite = this.makeArtSprite(walk ? ghostWalkTextureKey(id) : ghostTextureKey(id), x, y, GameScene.GHOST_HEIGHT, config.emoji, config.size, 6);
+    const sprite = this.makeArtSprite(walk ? ghostWalkTextureKey(id) : ghostTextureKey(id), x, y, walk?.height ?? GameScene.GHOST_HEIGHT, config.emoji, config.size, 6);
+    // Taller ghosts grow upwards: keep the feet where a normal-height ghost stands.
+    if (walk) sprite.setOrigin(0.5, 1 - GameScene.GHOST_HEIGHT / 2 / walk.height);
     sprite.setData('hpBar', this.add.graphics().setDepth(7));
     if (!walk) this.tweens.add({ targets: sprite, angle: { from: -3, to: 3 }, duration: 520 + Math.round(Math.random() * 260), yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     const now = this.simulationTime;
@@ -465,7 +467,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private floatLabel(ghost: GhostUnit, text: string, color: string): void {
-    const label = this.add.text(ghost.x, ghost.y - 46, text, { fontFamily: 'Tahoma, Arial, sans-serif', fontSize: '14px', color, fontStyle: 'bold', stroke: '#1b1426', strokeThickness: 3 }).setOrigin(0.5).setDepth(14);
+    const label = this.add.text(ghost.x, ghost.y - (ghost.walk ? Math.round(ghost.sprite.displayHeight * ghost.sprite.originY) + 14 : 46), text, { fontFamily: 'Tahoma, Arial, sans-serif', fontSize: '14px', color, fontStyle: 'bold', stroke: '#1b1426', strokeThickness: 3 }).setOrigin(0.5).setDepth(14);
     this.tweens.add({ targets: label, y: label.y - 22, alpha: 0, duration: 700, onComplete: () => label.destroy() });
   }
 
@@ -508,7 +510,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
     const hpBar = ghost.sprite.getData('hpBar') as Phaser.GameObjects.Graphics | undefined;
-    if (hpBar) { const width = ghost.boss ? 110 : 40; const height = ghost.boss ? 9 : 5; const barY = ghost.y - Math.round(ghost.sprite.displayHeight / 2) - 6; hpBar.clear(); hpBar.fillStyle(0x2a2030).fillRoundedRect(ghost.x - width / 2, barY, width, height, 3); hpBar.fillStyle(ghost.boss ? 0xffbd55 : 0xf27683).fillRoundedRect(ghost.x - width / 2, barY, width * Math.max(0, ghost.hp) / ghost.config.hp, height, 3); }
+    if (hpBar) { const width = ghost.boss ? 110 : 40; const height = ghost.boss ? 9 : 5; const barY = ghost.y - Math.round(ghost.sprite.displayHeight * ghost.sprite.originY) - 6; hpBar.clear(); hpBar.fillStyle(0x2a2030).fillRoundedRect(ghost.x - width / 2, barY, width, height, 3); hpBar.fillStyle(ghost.boss ? 0xffbd55 : 0xf27683).fillRoundedRect(ghost.x - width / 2, barY, width * Math.max(0, ghost.hp) / ghost.config.hp, height, 3); }
     (ghost.sprite.getData('bossName') as Phaser.GameObjects.Text | undefined)?.setPosition(ghost.x, ghost.y - Math.round(ghost.sprite.displayHeight / 2) - 20);
   }
 
