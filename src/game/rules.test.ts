@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseDamageForLeak, isGhostUntargetable, resolvePlantUnlocks, resolveQuizAnswer, resolveWaveProgress, smokeDamage, starsForResult, targetEnemiesForStage } from './rules';
+import { baseDamageForLeak, isGhostUntargetable, resolvePlantUnlocks, resolveQuizAnswer, resolveWaveProgress, smokeDamage, starsForResult, targetEnemiesForStage, ghostHpForStage } from './rules';
 
 describe('resolveQuizAnswer', () => {
   it('awards energy and points for a correct answer', () => {
@@ -104,5 +104,12 @@ describe('ghost ability rules', () => {
     expect(starsForResult(true, 1, 5)).toBe(1);
     expect(starsForResult(true, 8, 10)).toBe(3);
     expect(starsForResult(false, 5, 5)).toBe(0);
+  });
+});
+
+describe('ghost health by stage', () => {
+  it('starts at the base value and rises gently', () => {
+    expect(ghostHpForStage(260, 1)).toBe(260);
+    expect(ghostHpForStage(100, 9)).toBe(116);
   });
 });

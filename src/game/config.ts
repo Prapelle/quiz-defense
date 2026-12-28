@@ -29,7 +29,7 @@ export type GhostAbility = 'camouflage' | 'lunge' | 'laneHop' | 'lifesteal' | 'v
 /** Timings for ghost abilities (ms, px). Kept here so balance changes stay in one place. */
 export const GHOST_ABILITY = {
   camouflageEveryMs: 8000, camouflageMs: 2000,
-  lungeEveryMs: 6000, lungeDistance: 104,
+  lungeEveryMs: 10000, lungeDistance: 104,
   laneHopEveryMs: 2600, laneHopLowHpEveryMs: 1800,
   vanishBelowHpRatio: 0.5, vanishMs: 2000,
   charmEveryMs: 8000, charmMs: 2500, charmRange: 320,
@@ -79,9 +79,11 @@ export interface GhostConfig {
 }
 
 export const GAME_SETTINGS = {
-  rewardCorrect: 25,
+  rewardCorrect: 50,
   startingMana: 200,
   killManaReward: 5,
+  /** Ordinary ghosts gain this share of their base health for each stage after the first. */
+  ghostHpPerStage: 0.02,
   baseHealth: 5,
   questionStreakBonus: 10,
   questionStreakEvery: 3,
@@ -101,7 +103,7 @@ export const GAME_SETTINGS = {
 
 export const PLANTS: PlantConfig[] = [
   { id: 'kumarn', name: 'กุมารวิญญาณ', emoji: '🧒🏻', cost: 75, unlockAtStreak: 0, hp: 40, role: 'โจมตีระยะไกล', description: 'ร่ายไฟอาคมจากเทียน ยิงผีจากระยะไกลในเลนเดียวกัน', attackDamage: 28, attackRange: 700, attackMs: 1800 },
-  { id: 'lotus', name: 'ดอกบัวอาคม', emoji: '🪷', cost: 50, unlockAtStreak: 0, hp: 45, role: 'สร้างพลังอาคม', description: 'เก็บพลังเวท สร้างพลังอาคม +10 ทุก 3 วินาที', attackDamage: 0, attackRange: 0, attackMs: 0, manaEveryMs: 3000, manaGain: 10 },
+  { id: 'lotus', name: 'ดอกบัวอาคม', emoji: '🪷', cost: 50, unlockAtStreak: 0, hp: 45, role: 'สร้างพลังอาคม', description: 'เก็บพลังเวท สร้างพลังอาคม +5 ทุก 3 วินาที', attackDamage: 0, attackRange: 0, attackMs: 0, manaEveryMs: 3000, manaGain: 5 },
   { id: 'bindLotus', name: 'บัวสะกดวิญญาณ', emoji: '🪻', cost: 100, unlockAtStreak: 2, hp: 45, role: 'โจมตี + ทำให้ช้า', description: 'สะบัดเถาวัลย์โจมตีผี พร้อมสะกดให้เดินช้าลง', attackDamage: 18, attackRange: 680, attackMs: 2000, slowMs: 2800 },
   { id: 'ward', name: 'เสาหลักอาคม', emoji: '🗿', cost: 125, unlockAtStreak: 3, hp: 180, role: 'ป้องกัน', description: 'รับการโจมตีแทนแนวหลัง', attackDamage: 0, attackRange: 0, attackMs: 0 },
   { id: 'fireLotus', name: 'ระเบิดอาคม', emoji: '🏺', cost: 150, unlockAtStreak: 4, hp: 90, role: 'ระเบิดพื้นที่', description: 'วางลงบนช่องแล้วระเบิดใน 3 วินาที สร้างความเสียหายแก่ผีในช่องรอบข้าง 1 ช่อง', attackDamage: 90, attackRange: 0, attackMs: 0, splashRadius: 1, fuseMs: 3000 },
