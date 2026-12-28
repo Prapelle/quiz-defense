@@ -8,6 +8,7 @@ import type { GameSave, PlayerProgress, QuizQuestion } from './types';
 import type { GameStats } from './game/GameScene';
 import { CHARACTER_ATLAS_ROOT_STYLE, CHARACTER_FRAMES, spriteBackgroundStyle } from './data/characterAtlas';
 import { ghostPortraitStyle } from './data/ghostArt';
+import { PLANT_ANIM, plantPortraitStyle } from './data/plantArt';
 import { pickQuestionForStage } from './game/questionSelection';
 import { starsForResult } from './game/rules';
 import { ACHIEVEMENTS, applyAnswerProgress, applyBattleProgress, awardAchievements, freshProgress, weakestSubject } from './game/progress';
@@ -31,7 +32,7 @@ export default function App() {
   const [saving, setSaving] = useState(false);
   const [game, setGame] = useState<Phaser.Game | null>(null);
   const [selectedStage, setSelectedStage] = useState(1);
-  const [selectedPlant, setSelectedPlant] = useState<PlantId>('lotus');
+  const [selectedPlant, setSelectedPlant] = useState<PlantId>('kumarn');
   const [gameSpeed, setGameSpeed] = useState<1 | 2 | 3>(1);
   const [stats, setStats] = useState<GameStats>({ mana: 200, health: 5, score: 0, kills: 0, spawned: 0, target: 10, streak: 0, unlockedPlants: ['kumarn', 'lotus'], wave: 1, totalWaves: 3, waveWaiting: false, stageName: STAGES[0].name, status: 'playing' });
   const [currentQuestion, setCurrentQuestion] = useState<QuizQuestion | null>(null);
@@ -156,7 +157,7 @@ export default function App() {
     scene.events.emit('set-game-settings', save.settings);
     scene.events.emit('reset-game', selectedStage);
     scene.events.emit('set-speed', 1);
-    setSelectedPlant('lotus'); setGameSpeed(1);
+    setSelectedPlant('kumarn'); setGameSpeed(1);
     usedQuestions.current.clear(); setBattleResult(null); setCurrentQuestion(null); setQuestionAnswer(null); setQuestionModal(false); setPaused(false);
   }, [game, selectedStage, page, battleSettingsKey]);
 
@@ -257,13 +258,13 @@ export default function App() {
     {page === 'stages' && <main className="stage-page">
       <div className="page-heading"><div><p className="eyebrow">SPIRIT WORLD · MAP</p><h1>เลือกด่านผจญภัย</h1><p>ผ่านด่านเพื่อปลดล็อกเส้นทางใหม่ของหมู่บ้านวิญญาณ</p></div><div className="score-chip">🏆 คะแนนสะสม <strong>{save.progress.score.toLocaleString('th-TH')}</strong></div></div>
       <div className="stage-grid">{STAGES.map((stage, i) => { const unlocked = stage.id <= save.progress.unlockedStage; const stars = save.progress.starsByStage[String(stage.id)] ?? 0; return <article key={stage.id} className={`stage-card stage-${stage.id} ${unlocked ? '' : 'locked'}`}><div className="stage-visual"><span className="stage-number">ด่าน {stage.id}</span><span className="stage-art">{['🏡','🎋','🛕'][i % 3]}</span><span className="stage-spirits">{['✨ 👻 ✨','🔮 👻 🌿','👹 🔥 👻'][i % 3]}</span>{!unlocked && <span className="lock-overlay">🔒</span>}</div><div className="stage-details"><div className="stage-level-row"><span className={`difficulty ${stage.difficulty}`}>{stage.difficulty}</span><span className="stars">{'★'.repeat(stars)}{'☆'.repeat(3 - stars)}</span></div><h2>{stage.name}</h2><p>{stage.subtitle}</p><div className="stage-meta"><span>👻 {stage.enemies} ตัว</span><span>🛡️ 5 ชีวิต</span></div><button disabled={!unlocked} className={`button ${unlocked ? 'primary' : 'muted'}`} onClick={() => startStage(stage.id)}>{unlocked ? 'เข้าสู่ด่าน →' : 'ยังไม่ปลดล็อก'}</button></div></article>; })}</div>
-      <div className="info-panel"><span className="info-icon">💡</span><p><strong>เคล็ดลับหมอผี:</strong> วางกุมารวิญญาณเพื่อสร้างพลังอาคม และใช้ดอกบัวอาคมโจมตีจากด้านหลัง อย่าลืมตอบคำถามเพื่อเติมพลัง!</p></div>
+      <div className="info-panel"><span className="info-icon">💡</span><p><strong>เคล็ดลับหมอผี:</strong> วางดอกบัวอาคมเพื่อสร้างพลังอาคม และใช้กุมารวิญญาณโจมตีจากด้านหลัง อย่าลืมตอบคำถามเพื่อเติมพลัง!</p></div>
     </main>}
 
     {page === 'battle' && <main className="battle-page">
       <div className="battle-header"><div><p className="eyebrow">STAGE {selectedStage} · DEFENSE MODE</p><h1>{STAGES.find((s) => s.id === selectedStage)?.name}</h1></div><div className="battle-mini-stats"><span>☀ <b>{stats.mana}</b></span><span>❤ <b>{stats.health}/{save.settings.baseHealth}</b></span><span>★ <b>{stats.score}</b></span><button className="button primary compact pause-button" disabled={!canPause || paused} onClick={pauseGame}>⏸ หยุด</button><button className="button ghost compact" onClick={() => goPage('stages')}>ออกจากด่าน</button></div></div>
       <div className="battle-layout">
-        <section className="game-board-panel"><GameCanvas key={`game-${selectedStage}-${battleRunId}`} stage={selectedStage} onReady={setGame} /><div className="board-footer"><span>🟢 แตะช่องในสนามเพื่อวางผู้พิทักษ์</span><span>ด่าน {selectedStage} · ผีที่เกิด {stats.spawned}/{stats.target}</span></div>          <section className="panel plant-panel"><div className="panel-title"><span>🌱 เลือกผู้พิทักษ์</span><span className="muted-small">แตะเพื่อเลือก</span></div><div className="plant-picker">{PLANTS.map((plant) => { const unlocked = stats.unlockedPlants.includes(plant.id); return <button key={plant.id} disabled={!unlocked} aria-label={unlocked ? `${plant.name} ราคา ${plant.cost} พลังอาคม` : `${plant.name} ยังล็อกอยู่ ต้องตอบถูกต่อเนื่อง ${plant.unlockAtStreak} ข้อ`} className={`plant-card ${selectedPlant === plant.id ? 'chosen' : ''} ${stats.mana < plant.cost ? 'unaffordable' : ''} ${!unlocked ? 'locked' : ''}`} onClick={() => { if (!unlocked) return; setSelectedPlant(plant.id); if (game) game.scene.getScene('GameScene').events.emit('selected-plant', plant.id); }}>{plant.fuseMs ? <span className="plant-portrait plant-emoji" role="img" aria-label={plant.name}>{plant.emoji}</span> : <span className="plant-portrait" style={spriteBackgroundStyle(CHARACTER_FRAMES[plant.id], 46)} role="img" aria-label={plant.name} />}{!unlocked && <span className="plant-lock" aria-hidden="true">🔒</span>}<strong>{plant.name}</strong><small>{unlocked ? plant.role : `ตอบถูกต่อเนื่อง ${plant.unlockAtStreak} ข้อ`}</small><span className="plant-cost">{unlocked ? `☀ ${plant.cost}` : '🔒 ยังไม่ปลดล็อก'}</span></button>; })}</div><p className="selected-tip">{PLANTS.find((p) => p.id === selectedPlant)?.description}</p></section>
+        <section className="game-board-panel"><GameCanvas key={`game-${selectedStage}-${battleRunId}`} stage={selectedStage} onReady={setGame} /><div className="board-footer"><span>🟢 แตะช่องในสนามเพื่อวางผู้พิทักษ์</span><span>ด่าน {selectedStage} · ผีที่เกิด {stats.spawned}/{stats.target}</span></div>          <section className="panel plant-panel"><div className="panel-title"><span>🌱 เลือกผู้พิทักษ์</span><span className="muted-small">แตะเพื่อเลือก</span></div><div className="plant-picker">{PLANTS.map((plant) => { const unlocked = stats.unlockedPlants.includes(plant.id); return <button key={plant.id} disabled={!unlocked} aria-label={unlocked ? `${plant.name} ราคา ${plant.cost} พลังอาคม` : `${plant.name} ยังล็อกอยู่ ต้องตอบถูกต่อเนื่อง ${plant.unlockAtStreak} ข้อ`} className={`plant-card ${selectedPlant === plant.id ? 'chosen' : ''} ${stats.mana < plant.cost ? 'unaffordable' : ''} ${!unlocked ? 'locked' : ''}`} onClick={() => { if (!unlocked) return; setSelectedPlant(plant.id); if (game) game.scene.getScene('GameScene').events.emit('selected-plant', plant.id); }}>{plant.fuseMs ? <span className="plant-portrait plant-emoji" role="img" aria-label={plant.name}>{plant.emoji}</span> : <span className="plant-portrait" style={PLANT_ANIM[plant.id] ? plantPortraitStyle(PLANT_ANIM[plant.id]!) : spriteBackgroundStyle(CHARACTER_FRAMES[plant.id], 46)} role="img" aria-label={plant.name} />}{!unlocked && <span className="plant-lock" aria-hidden="true">🔒</span>}<strong>{plant.name}</strong><small>{unlocked ? plant.role : `ตอบถูกต่อเนื่อง ${plant.unlockAtStreak} ข้อ`}</small><span className="plant-cost">{unlocked ? `☀ ${plant.cost}` : '🔒 ยังไม่ปลดล็อก'}</span></button>; })}</div><p className="selected-tip">{PLANTS.find((p) => p.id === selectedPlant)?.description}</p></section>
         </section>
         <aside className="battle-sidebar">
 
