@@ -21,6 +21,7 @@ export const GHOST_WALK: Partial<Record<GhostId, GhostWalkSheet>> = {
   tanian: { url: './ghosts/tanian-walk.webp', frameWidth: 128, frameHeight: 192, frames: 12, frameMs: 110, height: 86 },
   pret: { url: './ghosts/pret-walk.webp', frameWidth: 114, frameHeight: 192, frames: 12, frameMs: 95, height: 112 },
   krasue: { url: './ghosts/krasue-walk.webp', frameWidth: 128, frameHeight: 192, frames: 12, frameMs: 120, height: 86, floats: true },
+  krahang: { url: './ghosts/krahang-walk.webp', frameWidth: 160, frameHeight: 192, frames: 12, frameMs: 70, height: 92, floats: true },
 };
 export const ghostWalkTextureKey = (id: GhostId): string => `ghost-walk-${id}`;
 
