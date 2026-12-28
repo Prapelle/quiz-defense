@@ -477,6 +477,12 @@ export class GameScene extends Phaser.Scene {
     if (!this.ghosts.includes(ghost)) return;
     // Krasue floats over the ward pillar only; Krahang flies over every protector.
     const blocker = ghost.config.flyOverAll ? undefined : this.plants.find((p) => p.row === ghost.row && Math.abs(p.x - ghost.x) < 30 && (!ghost.config.flying || p.config.id !== 'ward'));
+    const slowFactor = ghost.slowUntil > now ? 0.43 : 1;
+    // Driven by simulation time, so the walk follows game speed, slows and pauses. Walkers also stop at a blocker.
+    if (ghost.walk && (!blocker || ghost.walk.floats) && ghost.sprite instanceof Phaser.GameObjects.Image) {
+      ghost.walkedMs = (ghost.walkedMs ?? 0) + slowFactor * delta;
+      ghost.sprite.setFrame(walkFrameAt(ghost.walk, ghost.walkedMs));
+    }
     if (blocker) {
       if (now - ghost.lastAttack > 920) {
         ghost.lastAttack = now;
@@ -490,14 +496,8 @@ export class GameScene extends Phaser.Scene {
         }
       }
     } else {
-      const slowFactor = ghost.slowUntil > now ? 0.43 : 1;
       ghost.x -= ghost.config.speed * slowFactor * delta / 1000;
       ghost.sprite.setX(ghost.x);
-      // Driven by simulation time, so the walk follows game speed, slows and pauses, and stops at a blocker.
-      if (ghost.walk && ghost.sprite instanceof Phaser.GameObjects.Image) {
-        ghost.walkedMs = (ghost.walkedMs ?? 0) + slowFactor * delta;
-        ghost.sprite.setFrame(walkFrameAt(ghost.walk, ghost.walkedMs));
-      }
       if (ghost.x < 80) {
         this.health -= baseDamageForLeak(Boolean(ghost.boss));
         this.health = Math.max(0, this.health);
