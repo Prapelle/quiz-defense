@@ -42,52 +42,6 @@ export function resolveQuizAnswer(
   };
 }
 
-/** Enemy count scales with stage while retaining a safe minimum wave size. */
-export function targetEnemiesForStage(stage: number, maxEnemies: number): number {
-  const normalizedStage = Number.isFinite(stage) ? Math.max(1, Math.min(9, Math.floor(stage))) : 1;
-  const normalizedMax = Number.isFinite(maxEnemies) ? Math.max(0, Math.round(maxEnemies)) : 0;
-  // Nine-stage campaign: 10 enemies at stage 1, then +5 each stage.
-  const campaignCount = 10 + (normalizedStage - 1) * 5;
-  return normalizedMax <= 0 ? 5 : campaignCount;
-}
-
-export interface WaveProgress {
-  waveIndex: number;
-  spawnedInWave: number;
-  totalSpawned: number;
-  waitingForNextWave: boolean;
-}
-
-/** Compute wave position from the number of enemies already spawned. */
-export function resolveWaveProgress(waves: number[], totalSpawned: number, waitingForNextWave: boolean): WaveProgress {
-  const safeWaves = waves.map((count) => Math.max(0, Math.floor(Number.isFinite(count) ? count : 0)));
-  const total = safeWaves.reduce((sum, count) => sum + count, 0);
-  const safeTotalSpawned = Math.max(0, Math.min(total, Math.floor(Number.isFinite(totalSpawned) ? totalSpawned : 0)));
-  let remaining = safeTotalSpawned;
-  let waveIndex = Math.max(0, safeWaves.length - 1);
-  let spawnedInWave = 0;
-
-  for (let i = 0; i < safeWaves.length; i += 1) {
-    if (remaining < safeWaves[i]) {
-      waveIndex = i;
-      spawnedInWave = remaining;
-      break;
-    }
-    remaining -= safeWaves[i];
-    if (i === safeWaves.length - 1) {
-      waveIndex = i;
-      spawnedInWave = safeWaves[i];
-    }
-  }
-
-  return {
-    waveIndex,
-    spawnedInWave,
-    totalSpawned: safeTotalSpawned,
-    waitingForNextWave: waitingForNextWave && safeWaves.length > 0 && safeTotalSpawned < total && spawnedInWave >= safeWaves[waveIndex],
-  };
-}
-
 /** Ghost health on a given stage; stage 1 uses the base value. Bosses have their own fixed health. */
 export function ghostHpForStage(baseHp: number, stage: number): number {
   return Math.round(baseHp * (1 + GAME_SETTINGS.ghostHpPerStage * Math.max(0, stage - 1)));

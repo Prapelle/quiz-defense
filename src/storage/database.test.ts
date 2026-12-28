@@ -29,7 +29,7 @@ const saveFixture = (): GameSave => ({
     rewardCorrect: GAME_SETTINGS.rewardCorrect, startingMana: GAME_SETTINGS.startingMana,
     baseHealth: GAME_SETTINGS.baseHealth, questionStreakBonus: GAME_SETTINGS.questionStreakBonus,
     questionStreakEvery: GAME_SETTINGS.questionStreakEvery, enemySpawnMs: GAME_SETTINGS.enemySpawnMs,
-    maxEnemies: GAME_SETTINGS.maxEnemies, questionCooldownMs: GAME_SETTINGS.questionCooldownMs, soundMuted: false, musicVolume: 0.45, sfxVolume: 0.8,
+    soundMuted: false, musicVolume: 0.45, sfxVolume: 0.8,
   },
   updatedAt: '2026-10-26T00:00:00.000Z',
 });

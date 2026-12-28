@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseDamageForLeak, isGhostUntargetable, resolvePlantUnlocks, resolveQuizAnswer, resolveWaveProgress, smokeDamage, starsForResult, targetEnemiesForStage, ghostHpForStage } from './rules';
+import { baseDamageForLeak, isGhostUntargetable, resolvePlantUnlocks, resolveQuizAnswer, smokeDamage, starsForResult, ghostHpForStage } from './rules';
 
 describe('resolveQuizAnswer', () => {
   it('awards energy and points for a correct answer', () => {
@@ -27,18 +27,6 @@ describe('resolveQuizAnswer', () => {
   });
 });
 
-describe('targetEnemiesForStage', () => {
-  it('scales enemy counts across all nine campaign stages', () => {
-    expect(Array.from({ length: 9 }, (_, index) => targetEnemiesForStage(index + 1, 14))).toEqual([10, 15, 20, 25, 30, 35, 40, 45, 50]);
-  });
-
-  it('clamps unsupported stage values and keeps a minimum wave size', () => {
-    expect(targetEnemiesForStage(100, 14)).toBe(50);
-    expect(targetEnemiesForStage(-2, 14)).toBe(10);
-    expect(targetEnemiesForStage(2, 0)).toBe(5);
-  });
-});
-
 describe('resolvePlantUnlocks', () => {
   it('unlocks only the plants earned by a correct-answer streak', () => {
     expect(resolvePlantUnlocks(1, ['kumarn', 'lotus'])).toEqual({
@@ -57,24 +45,6 @@ describe('resolvePlantUnlocks', () => {
 
   it('does not announce an already unlocked plant twice', () => {
     expect(resolvePlantUnlocks(4, ['kumarn', 'lotus', 'bindLotus', 'ward', 'fireLotus']).newlyUnlocked).toEqual([]);
-  });
-});
-
-describe('resolveWaveProgress', () => {
-  it('reports the active wave and spawned count', () => {
-    expect(resolveWaveProgress([3, 3, 4], 4, false)).toEqual({
-      waveIndex: 1, spawnedInWave: 1, totalSpawned: 4, waitingForNextWave: false,
-    });
-  });
-
-  it('caps progress at the total enemy count', () => {
-    expect(resolveWaveProgress([3, 3, 4], 99, false)).toEqual({
-      waveIndex: 2, spawnedInWave: 4, totalSpawned: 10, waitingForNextWave: false,
-    });
-  });
-
-  it('does not mark the final wave as waiting for another wave', () => {
-    expect(resolveWaveProgress([2, 2], 4, true).waitingForNextWave).toBe(false);
   });
 });
 
