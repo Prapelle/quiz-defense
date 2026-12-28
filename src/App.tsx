@@ -39,7 +39,10 @@ export default function App() {
   const [questionAnswer, setQuestionAnswer] = useState<number | null>(null);
   const [questionModal, setQuestionModal] = useState(false);
   const [battleResult, setBattleResult] = useState<BattleResult | null>(null);
-  const [paused, setPaused] = useState(false);
+  // What is open while the battle is paused; null means it is running.
+  const [pauseView, setPauseView] = useState<'menu' | 'ghosts' | null>(null);
+  const paused = pauseView !== null;
+  const [soundCheck, setSoundCheck] = useState('');
   const [toast, setToast] = useState('');
   const [offlineStatus, setOfflineStatus] = useState<'checking' | 'ready' | 'not-ready'>('checking');
   const [backupNotice, setBackupNotice] = useState('');
@@ -83,17 +86,24 @@ export default function App() {
   const goPage = (next: Page) => {
     if (next !== 'battle') setGame(null);
     setPage(next); setToast('');
-    if (next !== 'battle') { setQuestionModal(false); setBattleResult(null); setPaused(false); }
+    if (next !== 'battle') { setQuestionModal(false); setBattleResult(null); setPauseView(null); }
   };
 
-  // iOS only allows audio after a user gesture, so every tap tries to unlock it; buttons click.
+  // iOS only lets audio start at the end of a tap, so unlock on release (not on press); buttons click on press.
   useEffect(() => {
-    const onPointer = (event: PointerEvent) => {
-      sound.unlock();
-      if ((event.target as HTMLElement | null)?.closest('button, .file-button')) sound.play('click');
+    const unlock = () => sound.unlock();
+    const onPress = (event: PointerEvent) => { if ((event.target as HTMLElement | null)?.closest('button, .file-button')) sound.play('click'); };
+    const onVisible = () => sound.setVisible(!document.hidden);
+    const gestures = ['pointerup', 'touchend', 'click', 'keydown'] as const;
+    // Capture phase: the game canvas stops some touch events from bubbling.
+    for (const name of gestures) document.addEventListener(name, unlock, true);
+    document.addEventListener('pointerdown', onPress);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      for (const name of gestures) document.removeEventListener(name, unlock, true);
+      document.removeEventListener('pointerdown', onPress);
+      document.removeEventListener('visibilitychange', onVisible);
     };
-    document.addEventListener('pointerdown', onPointer);
-    return () => document.removeEventListener('pointerdown', onPointer);
   }, []);
   useEffect(() => {
     if (save) sound.configure({ muted: save.settings.soundMuted, musicVolume: save.settings.musicVolume, sfxVolume: save.settings.sfxVolume });
@@ -158,25 +168,34 @@ export default function App() {
     scene.events.emit('reset-game', selectedStage);
     scene.events.emit('set-speed', 1);
     setSelectedPlant('kumarn'); setGameSpeed(1);
-    usedQuestions.current.clear(); setBattleResult(null); setCurrentQuestion(null); setQuestionAnswer(null); setQuestionModal(false); setPaused(false);
+    usedQuestions.current.clear(); setBattleResult(null); setCurrentQuestion(null); setQuestionAnswer(null); setQuestionModal(false); setPauseView(null);
   }, [game, selectedStage, page, battleSettingsKey]);
 
   function startStage(stage: number) {
-    setSelectedStage(stage); setPage('battle'); setGame(null); setQuestionModal(false); setBattleResult(null); setPaused(false); usedQuestions.current.clear();
+    setSelectedStage(stage); setPage('battle'); setGame(null); setQuestionModal(false); setBattleResult(null); setPauseView(null); usedQuestions.current.clear();
     setBattleRunId((id) => id + 1); setNewAchievements([]);
   }
 
   // Pausing the scene freezes ghosts, spawns, abilities and the question timer together.
   const canPause = Boolean(game) && stats.status === 'playing' && !questionModal && !battleResult;
-  function pauseGame() {
+  function pauseGame(view: 'menu' | 'ghosts' = 'menu') {
     if (!canPause) return;
     game?.scene.getScene('GameScene').scene.pause();
-    setPaused(true);
+    setPauseView(view);
   }
   function resumeGame() {
     game?.scene.getScene('GameScene').scene.resume();
-    setPaused(false);
+    setPauseView(null);
   }
+
+  // Switching apps or locking the iPad pauses the battle instead of letting it run on when the player returns.
+  const pauseRef = useRef(pauseGame);
+  pauseRef.current = pauseGame;
+  useEffect(() => {
+    const onHide = () => { if (document.hidden) pauseRef.current(); };
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  }, []);
 
   function changeGameSpeed(speed: 1 | 2 | 3) {
     setGameSpeed(speed);
@@ -231,7 +250,7 @@ export default function App() {
   if (loadingError && !save) return <main className="loading-screen"><div className="logo-mark">☯</div><h1>Quiz Defense</h1><p>เปิดฐานข้อมูลในเครื่องไม่สำเร็จ</p><p className="error-text">{loadingError}</p><button className="button primary" onClick={() => window.location.reload()}>ลองอีกครั้ง</button></main>;
   if (!save) return <main className="loading-screen"><div className="spirit-orb">🪬</div><h1>Quiz Defense</h1><p>กำลังเตรียมคลังคำถามในเครื่อง…</p></main>;
 
-  return <div className="app-shell" style={CHARACTER_ATLAS_ROOT_STYLE}>
+  return <div className={`app-shell ${page === 'battle' ? 'in-battle' : ''}`} style={CHARACTER_ATLAS_ROOT_STYLE}>
     <header className="topbar">
       <button className="brand" onClick={() => goPage('home')} aria-label="กลับหน้าหลัก"><span className="brand-icon">🧿</span><span><strong>QUIZ <em>DEFENSE</em></strong><small>ศึกหมอผีพิทักษ์อาคม</small></span></button>
       <nav className="main-nav" aria-label="เมนูหลัก">
@@ -262,26 +281,42 @@ export default function App() {
     </main>}
 
     {page === 'battle' && <main className="battle-page">
-      <div className="battle-header"><div><p className="eyebrow">STAGE {selectedStage} · DEFENSE MODE</p><h1>{STAGES.find((s) => s.id === selectedStage)?.name}</h1></div><div className="battle-mini-stats"><span>☀ <b>{stats.mana}</b></span><span>❤ <b>{stats.health}/{save.settings.baseHealth}</b></span><span>★ <b>{stats.score}</b></span><button className="button primary compact pause-button" disabled={!canPause || paused} onClick={pauseGame}>⏸ หยุด</button><button className="button ghost compact" onClick={() => goPage('stages')}>ออกจากด่าน</button></div></div>
-      <div className="battle-layout">
-        <section className="game-board-panel"><GameCanvas key={`game-${selectedStage}-${battleRunId}`} stage={selectedStage} onReady={setGame} /><div className="board-footer"><span>🟢 แตะช่องในสนามเพื่อวางผู้พิทักษ์</span><span>ด่าน {selectedStage} · ผีที่เกิด {stats.spawned}/{stats.target}</span></div>          <section className="panel plant-panel"><div className="panel-title"><span>🌱 เลือกผู้พิทักษ์</span><span className="muted-small">แตะเพื่อเลือก</span></div><div className="plant-picker">{PLANTS.map((plant) => { const unlocked = stats.unlockedPlants.includes(plant.id); return <button key={plant.id} disabled={!unlocked} aria-label={unlocked ? `${plant.name} ราคา ${plant.cost} พลังอาคม` : `${plant.name} ยังล็อกอยู่ ต้องตอบถูกต่อเนื่อง ${plant.unlockAtStreak} ข้อ`} className={`plant-card ${selectedPlant === plant.id ? 'chosen' : ''} ${stats.mana < plant.cost ? 'unaffordable' : ''} ${!unlocked ? 'locked' : ''}`} onClick={() => { if (!unlocked) return; setSelectedPlant(plant.id); if (game) game.scene.getScene('GameScene').events.emit('selected-plant', plant.id); }}>{plant.fuseMs && !PLANT_ANIM[plant.id] ? <span className="plant-portrait plant-emoji" role="img" aria-label={plant.name}>{plant.emoji}</span> : <span className="plant-portrait" style={PLANT_ANIM[plant.id] ? plantPortraitStyle(PLANT_ANIM[plant.id]!) : spriteBackgroundStyle(CHARACTER_FRAMES[plant.id], 46)} role="img" aria-label={plant.name} />}{!unlocked && <span className="plant-lock" aria-hidden="true">🔒</span>}<strong>{plant.name}</strong><small>{unlocked ? plant.role : `ตอบถูกต่อเนื่อง ${plant.unlockAtStreak} ข้อ`}</small><span className="plant-cost">{unlocked ? `☀ ${plant.cost}` : '🔒 ยังไม่ปลดล็อก'}</span></button>; })}</div><p className="selected-tip">{PLANTS.find((p) => p.id === selectedPlant)?.description}</p></section>
-        </section>
-        <aside className="battle-sidebar">
-
-          <section className="panel speed-panel"><div className="panel-title"><span>⏩ ความเร็วเกม</span><strong>×{gameSpeed}</strong></div><div className="speed-controls">{([1, 2, 3] as const).map((speed) => <button key={speed} className={`button compact ${gameSpeed === speed ? 'primary' : 'ghost'}`} onClick={() => changeGameSpeed(speed)}>×{speed}</button>)}</div><p className="speed-note">คำถามบังคับจะปรากฏทุก 15 วินาที</p></section>
-          <section className="panel mana-panel"><div className="panel-title"><span>☀ พลังอาคม</span><strong>{stats.mana}</strong></div><div className="mana-track"><span style={{ width: `${Math.min(100, stats.mana / 3)}%` }} /></div><button className="button quiz-button" disabled={!game || stats.status !== 'playing'} onClick={() => game?.scene.getScene('GameScene').events.emit('request-question')}>❔ ท้าทายความรู้ <small>ตอบถูก +{save.settings.rewardCorrect} พลัง</small></button><div className="streak-note">{stats.streak > 0 ? `🔥 ตอบถูกต่อเนื่อง ${stats.streak} ข้อ` : 'ตอบถูกต่อเนื่องเพื่อรับโบนัส'}</div></section>
-          
-          <section className="panel enemy-panel"><div className="panel-title"><span>👻 สารานุกรมผี</span><button className="text-button" onClick={() => showToast('ผีทั้ง 10 ชนิดมีพลังชีวิตและความสามารถต่างกัน เช่น ผีบิน ผีพิษ ผีเพิ่มความเร็ว ผีระเบิดเมื่อถูกกำจัด และผีที่รับความเสียหายน้อยลง')}>ⓘ วิธีรับมือ</button></div><div className="ghost-mini-list">{GHOSTS.map((ghost) => <div key={ghost.id} className="ghost-mini"><span className="ghost-portrait" style={ghostPortraitStyle(ghost.id)} role="img" aria-label={ghost.name} /><div><strong>{ghost.name}</strong><small>{ghost.abilityLabel ? <b className="ghost-ability">{ghost.abilityLabel}</b> : null}{ghost.description}</small></div><em>{ghost.hp} HP · โจมตี {ghost.damage}</em></div>)}</div></section>
-        </aside>
-      </div>
+      <header className="battle-hud">
+        <div className="hud-title"><small>ด่าน {selectedStage} · รอบ {stats.wave}/{stats.totalWaves}</small><h1>{STAGES.find((s) => s.id === selectedStage)?.name}</h1></div>
+        <div className="hud-stats">
+          <span className="hud-mana" aria-label={`พลังอาคม ${stats.mana}`}>☀ <b>{stats.mana}</b></span>
+          <span className="hud-health" aria-label={`พลังชีวิต ${stats.health} จาก ${save.settings.baseHealth}`}>❤ <b>{stats.health}/{save.settings.baseHealth}</b></span>
+          <span aria-label={`ผีออกมาแล้ว ${stats.spawned} จาก ${stats.target}`}>👻 <b>{stats.spawned}/{stats.target}</b></span>
+          <span className="hud-score" aria-label={`คะแนน ${stats.score}`}>★ <b>{stats.score}</b></span>
+        </div>
+        <div className="hud-controls">
+          <div className="hud-speed" role="group" aria-label="ความเร็วเกม">{([1, 2, 3] as const).map((speed) => <button key={speed} aria-pressed={gameSpeed === speed} className={gameSpeed === speed ? 'on' : ''} onClick={() => changeGameSpeed(speed)}>×{speed}</button>)}</div>
+          <button className="hud-button" disabled={!canPause || paused} onClick={() => pauseGame('ghosts')}>📖 ผี</button>
+          <button className="hud-button icon" aria-pressed={!save.settings.soundMuted} aria-label={save.settings.soundMuted ? 'เปิดเสียง' : 'ปิดเสียง'} onClick={() => updateSetting('soundMuted', !save.settings.soundMuted)}>{save.settings.soundMuted ? '🔇' : '🔊'}</button>
+          <button className="hud-button pause-button" disabled={!canPause || paused} onClick={() => pauseGame()}>⏸ หยุด</button>
+        </div>
+      </header>
+      <div className="battle-stage"><GameCanvas key={`game-${selectedStage}-${battleRunId}`} stage={selectedStage} onReady={setGame} /></div>
+      <section className="battle-dock" aria-label="เลือกผู้พิทักษ์">
+        {PLANTS.map((plant) => {
+          const unlocked = stats.unlockedPlants.includes(plant.id);
+          const anim = PLANT_ANIM[plant.id];
+          return <button key={plant.id} disabled={!unlocked} aria-pressed={selectedPlant === plant.id} aria-label={unlocked ? `${plant.name} ${plant.role} ราคา ${plant.cost} พลังอาคม` : `${plant.name} ยังล็อกอยู่ ต้องตอบถูกต่อเนื่อง ${plant.unlockAtStreak} ข้อ`} className={`dock-card ${selectedPlant === plant.id ? 'chosen' : ''} ${stats.mana < plant.cost ? 'unaffordable' : ''} ${!unlocked ? 'locked' : ''}`} onClick={() => { if (!unlocked) return; setSelectedPlant(plant.id); if (game) game.scene.getScene('GameScene').events.emit('selected-plant', plant.id); }}>
+            <span className="dock-portrait" style={anim ? plantPortraitStyle(anim) : spriteBackgroundStyle(CHARACTER_FRAMES[plant.id as keyof typeof CHARACTER_FRAMES], 56)} aria-hidden="true" />
+            <span className="dock-text"><strong>{plant.name}</strong><small>{unlocked ? plant.role : `ตอบถูกติดกัน ${plant.unlockAtStreak} ข้อ`}</small><b className="dock-cost">{unlocked ? `☀ ${plant.cost}` : '🔒'}</b></span>
+          </button>;
+        })}
+        <button className="dock-quiz" disabled={!game || stats.status !== 'playing' || paused} onClick={() => game?.scene.getScene('GameScene').events.emit('request-question')}><strong>❔ ตอบคำถาม</strong><small>ถูกได้ ☀ +{save.settings.rewardCorrect}</small><small className="dock-streak">{stats.streak > 0 ? `🔥 ถูกติดกัน ${stats.streak} ข้อ` : 'ถูกติดกันมีโบนัส'}</small></button>
+      </section>
       {questionModal && currentQuestion && <div className="modal-backdrop"><section className="quiz-modal" role="dialog" aria-modal="true" aria-label="ตอบคำถาม"><div className="quiz-modal-top"><span className="quiz-sigil">✦</span><div><p className="eyebrow">คำท้าทายจากตำราอาคม</p><h2>ตอบให้ถูกเพื่อรับพลัง!</h2></div><button className="close-modal" disabled={questionAnswer === null} onClick={() => { setQuestionModal(false); game?.scene.getScene('GameScene').scene.resume(); }}>×</button></div><div className="quiz-meta"><span>{currentQuestion.subject}</span><span>{currentQuestion.grade}</span><span>{currentQuestion.difficulty}</span></div><p className="quiz-question-text">{currentQuestion.question}</p><div className="quiz-options">{currentQuestion.choices.map((choice, i) => { const answered = questionAnswer !== null; const isCorrect = i === currentQuestion.answerIndex; return <button key={i} disabled={answered} className={`quiz-option ${answered && isCorrect ? 'correct' : ''} ${answered && questionAnswer === i && !isCorrect ? 'wrong' : ''}`} onClick={() => answerQuestion(i)}><span>{String.fromCharCode(65 + i)}</span>{choice}{answered && isCorrect && <b>✓</b>}</button>; })}</div>{questionAnswer !== null && <div className={`explanation-box ${questionAnswer === currentQuestion.answerIndex ? 'good' : 'try-again'}`}><strong>{questionAnswer === currentQuestion.answerIndex ? '✨ เยี่ยมมาก ตอบถูก!' : '🌱 ไม่เป็นไร ลองเรียนรู้จากเฉลยนะ'}</strong><p>{currentQuestion.explanation || `คำตอบที่ถูกคือ ${currentQuestion.choices[currentQuestion.answerIndex]}`}</p><button className="button primary" onClick={() => { setQuestionModal(false); game?.scene.getScene('GameScene').scene.resume(); }}>กลับไปป้องกันหมู่บ้าน</button></div>}</section></div>}
-      {paused && <div className="modal-backdrop"><section className="result-modal pause-modal" role="dialog" aria-modal="true" aria-labelledby="pause-title"><div className="result-emblem">⏸</div><h2 id="pause-title">หยุดเกมชั่วคราว</h2><p>ผีหยุดรออยู่ พร้อมเมื่อไหร่ก็เล่นต่อได้เลย</p><div className="pause-actions"><button className="button primary" autoFocus onClick={resumeGame}>▶ เล่นต่อ</button><button className="button secondary" onClick={() => startStage(selectedStage)}>↻ เริ่มด่านใหม่</button><button className="button ghost" onClick={() => goPage('stages')}>ออกจากด่าน</button></div></section></div>}
+      {pauseView === 'menu' && <div className="modal-backdrop"><section className="result-modal pause-modal" role="dialog" aria-modal="true" aria-labelledby="pause-title"><div className="result-emblem">⏸</div><h2 id="pause-title">หยุดเกมชั่วคราว</h2><p>ผีหยุดรออยู่ พร้อมเมื่อไหร่ก็เล่นต่อได้เลย</p><div className="pause-actions"><button className="button primary" autoFocus onClick={resumeGame}>▶ เล่นต่อ</button><button className="button secondary" onClick={() => setPauseView('ghosts')}>📖 สารานุกรมผี</button><button className="button secondary" onClick={() => startStage(selectedStage)}>↻ เริ่มด่านใหม่</button><button className="button ghost" onClick={() => goPage('stages')}>ออกจากด่าน</button></div></section></div>}
+      {pauseView === 'ghosts' && <div className="modal-backdrop"><section className="result-modal ghosts-modal" role="dialog" aria-modal="true" aria-labelledby="ghosts-title"><div className="ghosts-head"><h2 id="ghosts-title">📖 สารานุกรมผี</h2><button className="button primary" autoFocus onClick={resumeGame}>▶ เล่นต่อ</button></div><div className="ghosts-grid">{GHOSTS.map((ghost) => <article key={ghost.id}><span className="ghost-portrait" style={ghostPortraitStyle(ghost.id)} role="img" aria-label={ghost.name} /><div><strong>{ghost.name}</strong>{ghost.abilityLabel ? <b className="ghost-ability">{ghost.abilityLabel}</b> : null}<p>{ghost.description}</p><em>❤ {ghost.hp} · ⚔ {ghost.damage}</em></div></article>)}</div></section></div>}
       {battleResult && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true"><div className={`result-emblem ${battleResult.won ? 'victory' : 'defeat'}`}>{battleResult.won ? '🏆' : '🧿'}</div><p className="eyebrow">{battleResult.won ? 'VILLAGE PROTECTED' : 'KEEP PRACTICING'}</p><h2>{battleResult.won ? 'ปกป้องหมู่บ้านสำเร็จ!' : 'พลังอาคมหมดลง…'}</h2><p>{battleResult.won ? 'เหล่าผีถอยกลับไปแล้ว หมู่บ้านปลอดภัยอีกครั้ง' : 'ลองวางผู้พิทักษ์และตอบคำถามให้มากขึ้น แล้วกลับมาสู้อีกครั้ง'}</p>{battleResult.won && <div className="result-stars">{'★'.repeat(starsForResult(true, battleResult.stats.health, save.settings.baseHealth))}{'☆'.repeat(3 - starsForResult(true, battleResult.stats.health, save.settings.baseHealth))}</div>}{newAchievements.length > 0 && <div className="result-achievements" role="status"><strong>ปลดล็อกความสำเร็จใหม่!</strong>{newAchievements.map((a) => <span key={a}>{a}</span>)}</div>}<div className="result-numbers"><div><strong>{battleResult.stats.score}</strong><span>คะแนน</span></div><div><strong>{battleResult.stats.kills}</strong><span>กำจัดผี</span></div><div><strong>{battleResult.stats.health}/{save.settings.baseHealth}</strong><span>พลังฐานเหลือ</span></div></div><div className="result-actions"><button className="button primary" onClick={() => { setBattleResult(null); startStage(selectedStage); }}>↻ เล่นอีกครั้ง</button>{battleResult.won && selectedStage < STAGES.length && selectedStage < save.progress.unlockedStage + 1 && <button className="button secondary" onClick={() => startStage(selectedStage + 1)}>ด่านถัดไป →</button>}<button className="button ghost" onClick={() => goPage('stages')}>กลับหน้าเลือกด่าน</button></div></section></div>}
     </main>}
 
     {page === 'questions' && <QuestionManager save={save} onChange={commit} />}
 
-    {page === 'settings' && <main className="settings-page"><div className="page-heading"><div><p className="eyebrow">GAME BALANCE</p><h1>ตั้งค่าเกม</h1><p>ปรับสมดุลได้จากข้อมูลที่บันทึกไว้ในเครื่อง</p></div></div><div className="settings-grid"><section className="panel settings-card"><h2>🔊 เสียง</h2><p className="muted">เพลงและเสียงเอฟเฟกต์เล่นได้แม้ออฟไลน์ เล่นแบบปิดเสียงได้ทั้งหมด</p><label className="setting-row"><span><strong>ปิดเสียงทั้งหมด</strong><small>ปุ่ม 🔊 มุมขวาบนก็ใช้สลับได้</small></span><input type="checkbox" checked={save.settings.soundMuted} onChange={(e) => updateSetting('soundMuted', e.target.checked)} /></label><label className="setting-row"><span><strong>ความดังเพลง</strong><small>{Math.round(save.settings.musicVolume * 100)}%</small></span><input type="range" min={0} max={1} step={0.05} value={save.settings.musicVolume} onChange={(e) => updateSetting('musicVolume', Number(e.target.value))} /></label><label className="setting-row"><span><strong>ความดังเอฟเฟกต์</strong><small>{Math.round(save.settings.sfxVolume * 100)}%</small></span><input type="range" min={0} max={1} step={0.05} value={save.settings.sfxVolume} onChange={(e) => updateSetting('sfxVolume', Number(e.target.value))} /></label></section><section className="panel settings-card"><h2>⚖️ สมดุลการเล่น</h2><p className="muted">การเปลี่ยนค่าจะมีผลเมื่อเริ่มด่านใหม่</p><label className="setting-row"><span><strong>พลังอาคมเมื่อตอบถูก</strong><small>พลังที่ได้รับต่อหนึ่งคำตอบถูก</small></span><input type="number" min={5} max={100} step={5} value={save.settings.rewardCorrect} onChange={(e) => updateSetting('rewardCorrect', Math.max(5, Math.min(100, Number(e.target.value) || 5)))} /></label><label className="setting-row"><span><strong>พลังอาคมเริ่มต้น</strong><small>พลังที่มีเมื่อเริ่มด่าน</small></span><input type="number" min={0} max={500} step={25} value={save.settings.startingMana} onChange={(e) => updateSetting('startingMana', Math.max(0, Math.min(500, Number(e.target.value) || 0)))} /></label><label className="setting-row"><span><strong>พลังชีวิตฐาน</strong><small>จำนวนครั้งที่ผีผ่านฐานได้</small></span><input type="number" min={1} max={10} value={save.settings.baseHealth} onChange={(e) => updateSetting('baseHealth', Math.max(1, Math.min(10, Number(e.target.value) || 1)))} /></label><label className="setting-row"><span><strong>โบนัสตอบต่อเนื่อง</strong><small>จำนวนพลังพิเศษเมื่อทำสตรีคครบ</small></span><input type="number" min={0} max={50} step={5} value={save.settings.questionStreakBonus} onChange={(e) => updateSetting('questionStreakBonus', Math.max(0, Math.min(50, Number(e.target.value) || 0)))} /></label><label className="setting-row"><span><strong>จำนวนข้อก่อนรับโบนัส</strong><small>ตอบถูกติดต่อกันกี่ข้อ</small></span><input type="number" min={2} max={10} value={save.settings.questionStreakEvery} onChange={(e) => updateSetting('questionStreakEvery', Math.max(2, Math.min(10, Number(e.target.value) || 2)))} /></label><label className="setting-row"><span><strong>เวลาระหว่างผีเกิด (ms)</strong><small>ปรับความเร็วการบุก</small></span><input type="number" min={2500} max={10000} step={500} value={save.settings.enemySpawnMs} onChange={(e) => updateSetting('enemySpawnMs', Math.max(2500, Math.min(10000, Number(e.target.value) || 2500)))} /></label><label className="setting-row"><span><strong>จำนวนผีพื้นฐานต่อด่าน</strong><small>จำนวนเพิ่มขึ้นตามระดับด่าน</small></span><input type="number" min={5} max={30} value={save.settings.maxEnemies} onChange={(e) => updateSetting('maxEnemies', Math.max(5, Math.min(30, Number(e.target.value) || 5)))} /></label></section><section className="panel settings-card"><h2>📊 ความคืบหน้าผู้เล่น</h2><div className="progress-summary"><div><strong>{save.progress.gamesPlayed}</strong><span>ด่านที่เล่นจบ</span></div><div><strong>{save.progress.answeredQuestions}</strong><span>จำนวนคำตอบ</span></div><div><strong>{save.progress.correctAnswers}</strong><span>ตอบถูก</span></div></div><div className="accuracy-track"><span style={{ width: `${save.progress.answeredQuestions ? save.progress.correctAnswers / save.progress.answeredQuestions * 100 : 0}%` }} /></div><p className="muted">อัตราตอบถูก {save.progress.answeredQuestions ? Math.round(save.progress.correctAnswers / save.progress.answeredQuestions * 100) : 0}%</p><button className="button secondary" onClick={() => goPage('backup')}>จัดการไฟล์สำรองข้อมูล</button><button className="button danger" onClick={() => { if (!window.confirm('ล้างคะแนนและความคืบหน้าทั้งหมดหรือไม่? ชุดคำถามจะไม่ถูกลบ')) return; void commit({ ...save, progress: freshProgress() }); }}>รีเซ็ตความคืบหน้า</button></section></div></main>}
+    {page === 'settings' && <main className="settings-page"><div className="page-heading"><div><p className="eyebrow">GAME BALANCE</p><h1>ตั้งค่าเกม</h1><p>ปรับสมดุลได้จากข้อมูลที่บันทึกไว้ในเครื่อง</p></div></div><div className="settings-grid"><section className="panel settings-card"><h2>🔊 เสียง</h2><p className="muted">เพลงและเสียงเอฟเฟกต์เล่นได้แม้ออฟไลน์ เล่นแบบปิดเสียงได้ทั้งหมด</p><label className="setting-row"><span><strong>ปิดเสียงทั้งหมด</strong><small>ปุ่ม 🔊 มุมขวาบนก็ใช้สลับได้</small></span><input type="checkbox" checked={save.settings.soundMuted} onChange={(e) => updateSetting('soundMuted', e.target.checked)} /></label><label className="setting-row"><span><strong>ความดังเพลง</strong><small>{Math.round(save.settings.musicVolume * 100)}%</small></span><input type="range" min={0} max={1} step={0.05} value={save.settings.musicVolume} onChange={(e) => updateSetting('musicVolume', Number(e.target.value))} /></label><label className="setting-row"><span><strong>ความดังเอฟเฟกต์</strong><small>{Math.round(save.settings.sfxVolume * 100)}%</small></span><input type="range" min={0} max={1} step={0.05} value={save.settings.sfxVolume} onChange={(e) => updateSetting('sfxVolume', Number(e.target.value))} /></label><div className="setting-row"><span><strong>ลองเสียง</strong><small role="status">{soundCheck || 'แตะเพื่อเช็กว่าเสียงออกจากเครื่องนี้ไหม'}</small></span><button className="button secondary" onClick={() => { if (save.settings.soundMuted) { setSoundCheck('ตอนนี้ปิดเสียงทั้งหมดอยู่'); return; } sound.unlock(); window.setTimeout(() => { sound.play('win'); setSoundCheck(sound.ready ? 'เล่นเสียงแล้ว ถ้าไม่ได้ยิน ลองกดปุ่มเพิ่มเสียงข้างเครื่อง' : 'เครื่องยังไม่ยอมเปิดเสียง ลองแตะอีกครั้ง'); }, 700); }}>▶ ลองเสียง</button></div></section><section className="panel settings-card"><h2>⚖️ สมดุลการเล่น</h2><p className="muted">การเปลี่ยนค่าจะมีผลเมื่อเริ่มด่านใหม่</p><label className="setting-row"><span><strong>พลังอาคมเมื่อตอบถูก</strong><small>พลังที่ได้รับต่อหนึ่งคำตอบถูก</small></span><input type="number" min={5} max={100} step={5} value={save.settings.rewardCorrect} onChange={(e) => updateSetting('rewardCorrect', Math.max(5, Math.min(100, Number(e.target.value) || 5)))} /></label><label className="setting-row"><span><strong>พลังอาคมเริ่มต้น</strong><small>พลังที่มีเมื่อเริ่มด่าน</small></span><input type="number" min={0} max={500} step={25} value={save.settings.startingMana} onChange={(e) => updateSetting('startingMana', Math.max(0, Math.min(500, Number(e.target.value) || 0)))} /></label><label className="setting-row"><span><strong>พลังชีวิตฐาน</strong><small>จำนวนครั้งที่ผีผ่านฐานได้</small></span><input type="number" min={1} max={10} value={save.settings.baseHealth} onChange={(e) => updateSetting('baseHealth', Math.max(1, Math.min(10, Number(e.target.value) || 1)))} /></label><label className="setting-row"><span><strong>โบนัสตอบต่อเนื่อง</strong><small>จำนวนพลังพิเศษเมื่อทำสตรีคครบ</small></span><input type="number" min={0} max={50} step={5} value={save.settings.questionStreakBonus} onChange={(e) => updateSetting('questionStreakBonus', Math.max(0, Math.min(50, Number(e.target.value) || 0)))} /></label><label className="setting-row"><span><strong>จำนวนข้อก่อนรับโบนัส</strong><small>ตอบถูกติดต่อกันกี่ข้อ</small></span><input type="number" min={2} max={10} value={save.settings.questionStreakEvery} onChange={(e) => updateSetting('questionStreakEvery', Math.max(2, Math.min(10, Number(e.target.value) || 2)))} /></label><label className="setting-row"><span><strong>เวลาระหว่างผีเกิด (ms)</strong><small>ปรับความเร็วการบุก</small></span><input type="number" min={2500} max={10000} step={500} value={save.settings.enemySpawnMs} onChange={(e) => updateSetting('enemySpawnMs', Math.max(2500, Math.min(10000, Number(e.target.value) || 2500)))} /></label><label className="setting-row"><span><strong>จำนวนผีพื้นฐานต่อด่าน</strong><small>จำนวนเพิ่มขึ้นตามระดับด่าน</small></span><input type="number" min={5} max={30} value={save.settings.maxEnemies} onChange={(e) => updateSetting('maxEnemies', Math.max(5, Math.min(30, Number(e.target.value) || 5)))} /></label></section><section className="panel settings-card"><h2>📊 ความคืบหน้าผู้เล่น</h2><div className="progress-summary"><div><strong>{save.progress.gamesPlayed}</strong><span>ด่านที่เล่นจบ</span></div><div><strong>{save.progress.answeredQuestions}</strong><span>จำนวนคำตอบ</span></div><div><strong>{save.progress.correctAnswers}</strong><span>ตอบถูก</span></div></div><div className="accuracy-track"><span style={{ width: `${save.progress.answeredQuestions ? save.progress.correctAnswers / save.progress.answeredQuestions * 100 : 0}%` }} /></div><p className="muted">อัตราตอบถูก {save.progress.answeredQuestions ? Math.round(save.progress.correctAnswers / save.progress.answeredQuestions * 100) : 0}%</p><button className="button secondary" onClick={() => goPage('backup')}>จัดการไฟล์สำรองข้อมูล</button><button className="button danger" onClick={() => { if (!window.confirm('ล้างคะแนนและความคืบหน้าทั้งหมดหรือไม่? ชุดคำถามจะไม่ถูกลบ')) return; void commit({ ...save, progress: freshProgress() }); }}>รีเซ็ตความคืบหน้า</button></section></div></main>}
 
     {page === 'achievements' && (() => {
       const p = save.progress;
