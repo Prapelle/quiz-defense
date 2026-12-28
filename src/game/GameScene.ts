@@ -4,7 +4,7 @@ import { CHARACTER_ATLAS_DATA_URL, CHARACTER_FRAME_SIZE, CHARACTER_FRAMES } from
 import { BOSS_ANIM, BOSS_ART, bossAnimTextureKey, bossArtUrl, bossTextureKey, castFrameAt, type BossAnimSheet, ghostArtUrl, ghostTextureKey, ghostWalkTextureKey, GHOST_WALK, walkFrameAt, type GhostWalkSheet } from '../data/ghostArt';
 import { SCENE_ART, sceneArtFor, sceneArtUrl, sceneTextureKey } from '../data/sceneArt';
 import { PLANT_ANIM, plantAnimTextureKey, fuseFrameAt, plantFrameAt, type PlantAnimSheet } from '../data/plantArt';
-import { baseDamageForLeak, isGhostUntargetable, resolvePlantUnlocks, resolveQuizAnswer, smokeDamage } from './rules';
+import { baseDamageForLeak, isGhostUntargetable, resolvePlantUnlocks, resolveQuizAnswer, smokeDamage, ghostHpForStage } from './rules';
 import type { GameSettings } from '../types';
 
 export interface GameStats {
@@ -262,7 +262,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnGhost(id: GhostId): void {
-    const config = GHOSTS.find((ghost) => ghost.id === id) ?? GHOSTS[0];
+    const base = GHOSTS.find((ghost) => ghost.id === id) ?? GHOSTS[0];
+    const config: GhostConfig = { ...base, hp: ghostHpForStage(base.hp, this.stage) };
     const row = Math.floor(Math.random() * GAME_SETTINGS.gridRows);
     const x = 1150;
     const y = 154 + row * 83;

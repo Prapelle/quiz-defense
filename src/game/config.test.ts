@@ -11,11 +11,11 @@ describe('game configuration', () => {
     expect(GAME_SETTINGS.questionIntervalMs).toBe(15000);
   });
 
-  it('sets the lotus to generate 10 mana every three seconds', () => {
+  it('sets the lotus to generate 5 mana every three seconds', () => {
     const lotus = PLANTS.find((plant) => plant.id === 'lotus')!;
     expect(lotus.manaEveryMs).toBe(3000);
-    expect(lotus.manaGain).toBe(10);
-    expect(lotus.description).toContain('+10');
+    expect(lotus.manaGain).toBe(5);
+    expect(lotus.description).toContain('+5');
   });
 
   it('increases ghost attack damage by type', () => {
@@ -55,6 +55,18 @@ describe('game configuration', () => {
     expect(fireLotus.fuseMs).toBe(3000);
     expect(fireLotus.splashRadius).toBe(1);
     expect(fireLotus.attackDamage).toBeGreaterThan(kumarn.attackDamage * 3);
+  });
+
+  it('keeps a correct answer worth more than a lotus earns between questions', () => {
+    const lotus = PLANTS.find((plant) => plant.id === 'lotus')!;
+    const perQuestion = lotus.manaGain! * GAME_SETTINGS.questionIntervalMs / lotus.manaEveryMs!;
+    expect(GAME_SETTINGS.rewardCorrect).toBeGreaterThanOrEqual(perQuestion * 2);
+  });
+
+  it('keeps the preta slow even counting its lunges', () => {
+    const pret = GHOSTS.find((ghost) => ghost.id === 'pret')!;
+    const effective = pret.speed + GHOST_ABILITY.lungeDistance * 1000 / GHOST_ABILITY.lungeEveryMs;
+    expect(effective).toBeLessThanOrEqual(GHOSTS.find((ghost) => ghost.id === 'tanian')!.speed);
   });
 
   it('lets every protector survive at least 30 seconds of water surges alone', () => {

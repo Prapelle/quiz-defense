@@ -40,6 +40,13 @@ describe('game settings migration', () => {
     expect(migrateGameSettings({ startingMana: 150 }, 1).startingMana).toBe(200);
   });
 
+  it('raises the old default answer reward once, and leaves custom or later choices alone', () => {
+    expect(migrateGameSettings({ rewardCorrect: 25 }).rewardCorrect).toBe(50);
+    expect(migrateGameSettings({ rewardCorrect: 25 }, 2).rewardCorrect).toBe(50);
+    expect(migrateGameSettings({ rewardCorrect: 25 }, 3).rewardCorrect).toBe(25);
+    expect(migrateGameSettings({ rewardCorrect: 40 }, 2).rewardCorrect).toBe(40);
+  });
+
   it('preserves a deliberate custom starting mana value', () => {
     expect(migrateGameSettings({ startingMana: 150 }, 2).startingMana).toBe(150);
     expect(migrateGameSettings({ startingMana: 250 }).startingMana).toBe(250);

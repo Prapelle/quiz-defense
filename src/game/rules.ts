@@ -1,4 +1,4 @@
-import { GHOST_ABILITY, PLANTS, type GhostAbility, type PlantId } from './config';
+import { GAME_SETTINGS, GHOST_ABILITY, PLANTS, type GhostAbility, type PlantId } from './config';
 
 export interface PlantUnlockResolution {
   unlockedPlants: PlantId[];
@@ -86,6 +86,11 @@ export function resolveWaveProgress(waves: number[], totalSpawned: number, waiti
     totalSpawned: safeTotalSpawned,
     waitingForNextWave: waitingForNextWave && safeWaves.length > 0 && safeTotalSpawned < total && spawnedInWave >= safeWaves[waveIndex],
   };
+}
+
+/** Ghost health on a given stage; stage 1 uses the base value. Bosses have their own fixed health. */
+export function ghostHpForStage(baseHp: number, stage: number): number {
+  return Math.round(baseHp * (1 + GAME_SETTINGS.ghostHpPerStage * Math.max(0, stage - 1)));
 }
 
 /** Camouflaged Tanian and vanished Phrong cannot be targeted or damaged. */

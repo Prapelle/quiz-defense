@@ -9,7 +9,9 @@ const DB_VERSION = 1;
 const STORE = 'app-state';
 const KEY = 'save-v1';
 const LEGACY_DEFAULT_STARTING_MANA = 150;
-const CURRENT_SETTINGS_VERSION = 2;
+const LEGACY_DEFAULT_REWARD_CORRECT = 25;
+/** 2 = starting mana 150 → 200. 3 = reward for a correct answer 25 → 50. */
+const CURRENT_SETTINGS_VERSION = 3;
 /** 1 = Grade 2 question bank added. */
 const CURRENT_CONTENT_VERSION = 1;
 
@@ -91,8 +93,11 @@ export function migrateGameSettings(input: Partial<GameSettings> | undefined, se
   const fresh = initialSave().settings;
   const merged = { ...fresh, ...(input ?? {}) };
   // Upgrade saves with the previous default, while preserving deliberate custom values.
-  if ((settingsVersion ?? 0) < CURRENT_SETTINGS_VERSION && input?.startingMana === LEGACY_DEFAULT_STARTING_MANA) {
+  if ((settingsVersion ?? 0) < 2 && input?.startingMana === LEGACY_DEFAULT_STARTING_MANA) {
     merged.startingMana = GAME_SETTINGS.startingMana;
+  }
+  if ((settingsVersion ?? 0) < 3 && input?.rewardCorrect === LEGACY_DEFAULT_REWARD_CORRECT) {
+    merged.rewardCorrect = GAME_SETTINGS.rewardCorrect;
   }
   return merged;
 }
