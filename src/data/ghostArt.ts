@@ -19,6 +19,12 @@ export const BOSS_ART = ['tai-thang-klom', 'phrai', 'saming', 'saming-tiger'] as
 export interface GhostWalkSheet { url: string; frameWidth: number; frameHeight: number; frames: number; frameMs: number; /** On-screen height in px. */ height: number; /** Floating ghosts keep animating while blocked; walkers stop. */ floats?: boolean; }
 export const GHOST_WALK: Partial<Record<GhostId, GhostWalkSheet>> = {
   tanian: { url: './ghosts/tanian-walk.webp', frameWidth: 128, frameHeight: 192, frames: 12, frameMs: 110, height: 86 },
+  pop: { url: './ghosts/pop-walk.webp', frameWidth: 144, frameHeight: 192, frames: 12, frameMs: 100, height: 90 },
+  kongkoi: { url: './ghosts/kongkoi-walk.webp', frameWidth: 176, frameHeight: 192, frames: 12, frameMs: 75, height: 104 },
+  phrong: { url: './ghosts/phrong-walk.webp', frameWidth: 192, frameHeight: 192, frames: 12, frameMs: 110, height: 90 },
+  nangram: { url: './ghosts/nangram-walk.webp', frameWidth: 184, frameHeight: 192, frames: 12, frameMs: 115, height: 96 },
+  huakhad: { url: './ghosts/huakhad-walk.webp', frameWidth: 160, frameHeight: 192, frames: 12, frameMs: 105, height: 94 },
+  khomot: { url: './ghosts/khomot-walk.webp', frameWidth: 160, frameHeight: 192, frames: 12, frameMs: 120, height: 92, floats: true },
   pret: { url: './ghosts/pret-walk.webp', frameWidth: 114, frameHeight: 192, frames: 12, frameMs: 95, height: 112 },
   krasue: { url: './ghosts/krasue-walk.webp', frameWidth: 128, frameHeight: 192, frames: 12, frameMs: 120, height: 86, floats: true },
 };
