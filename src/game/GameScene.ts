@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { GAME_SETTINGS, GHOST_ABILITY, GHOSTS, BOSSES, PLANTS, STAGES, type GhostConfig, type PlantConfig, type PlantId, type GhostId, type BossConfig } from './config';
 import { CHARACTER_ATLAS_DATA_URL, CHARACTER_FRAME_SIZE, CHARACTER_FRAMES } from '../data/characterAtlas';
 import { BOSS_ANIM, BOSS_ART, bossAnimTextureKey, bossArtUrl, bossTextureKey, castFrameAt, type BossAnimSheet, ghostArtUrl, ghostTextureKey, ghostWalkTextureKey, GHOST_WALK, walkFrameAt, type GhostWalkSheet } from '../data/ghostArt';
+import { SCENE_ART, sceneArtFor, sceneArtUrl, sceneTextureKey } from '../data/sceneArt';
 import { PLANT_ANIM, plantAnimTextureKey, fuseFrameAt, plantFrameAt, type PlantAnimSheet } from '../data/plantArt';
 import { baseDamageForLeak, isGhostUntargetable, resolvePlantUnlocks, resolveQuizAnswer, smokeDamage } from './rules';
 import type { GameSettings } from '../types';
@@ -48,8 +49,6 @@ export class GameScene extends Phaser.Scene {
   private quizElapsed = 0;
   private quizReady = false;
   private quizModalOpen = false;
-  private uiTexts = new Map<string, Phaser.GameObjects.Text>();
-  private worldGraphics: Phaser.GameObjects.Graphics | null = null;
   private worldDecor: Phaser.GameObjects.GameObject[] = [];
   private gameSettings: GameSettings = { rewardCorrect: GAME_SETTINGS.rewardCorrect, startingMana: GAME_SETTINGS.startingMana, baseHealth: GAME_SETTINGS.baseHealth, questionStreakBonus: GAME_SETTINGS.questionStreakBonus, questionStreakEvery: GAME_SETTINGS.questionStreakEvery, enemySpawnMs: GAME_SETTINGS.enemySpawnMs, maxEnemies: GAME_SETTINGS.maxEnemies, questionCooldownMs: GAME_SETTINGS.questionCooldownMs, soundMuted: false, musicVolume: 0.45, sfxVolume: 0.8 };
 
@@ -66,6 +65,7 @@ export class GameScene extends Phaser.Scene {
       const walk = GHOST_WALK[ghost.id];
       if (walk) this.load.spritesheet(ghostWalkTextureKey(ghost.id), walk.url, { frameWidth: walk.frameWidth, frameHeight: walk.frameHeight });
     }
+    for (const art of SCENE_ART) this.load.image(sceneTextureKey(art), sceneArtUrl(art));
     for (const plant of PLANTS) {
       const anim = PLANT_ANIM[plant.id];
       if (anim) this.load.spritesheet(plantAnimTextureKey(plant.id), anim.url, { frameWidth: anim.frameWidth, frameHeight: anim.frameHeight });
@@ -78,8 +78,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   create(): void {
+    // The canvas is drawn larger than the 1280×620 game world on sharp screens; the camera maps between them.
+    const zoom = this.scale.width / GAME_SETTINGS.canvasWidth;
+    this.cameras.main.setZoom(zoom).centerOn(GAME_SETTINGS.canvasWidth / 2, GAME_SETTINGS.canvasHeight / 2);
+    this.events.on(Phaser.Scenes.Events.ADDED_TO_SCENE, (item: Phaser.GameObjects.GameObject) => { if (item instanceof Phaser.GameObjects.Text) item.setResolution(Math.max(1, zoom)); });
     this.drawWorld();
-    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => this.handleBoardTap(pointer.x, pointer.y));
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => this.handleBoardTap(pointer.worldX, pointer.worldY));
     this.events.on('selected-plant', (id: PlantId) => { this.selectedPlant = id; this.refreshUi(); });
     this.events.on('reset-game', (stage: number) => this.resetGame(stage));
     this.events.on('set-game-settings', (settings: GameSettings) => { this.gameSettings = { ...this.gameSettings, ...settings }; });
@@ -146,113 +150,31 @@ export class GameScene extends Phaser.Scene {
     else if (this.spawned >= targetEnemies && this.ghosts.length === 0) this.endGame(true);
   }
 
+  /** Painted backdrop for the stage (public/scenes), with a plain grid as a fallback if it did not load. */
   private drawWorld(): void {
-    this.worldGraphics?.destroy();
-    this.worldDecor.forEach((item) => item.destroy());
+    this.worldDecor.forEach((item) => { this.tweens.killTweensOf(item); item.destroy(); });
     this.worldDecor = [];
-
-    const stageConfig = STAGES.find((item) => item.id === this.stage) ?? STAGES[0];
-    const mapVariant = ((this.stage - 1) % 3) + 1;
-    const theme = mapVariant === 1
-      ? { skyA: 0x0d1731, skyB: 0x152648, skyC: 0x172a42, skyD: 0x0a1728, field: 0x1b3a35, tileA: 0x527a51, tileB: 0x466d49, tileLine: 0xa8d38c, border: 0x7c5b3b, gate: 0x2b2540, trim: 0xe3b966 }
-      : mapVariant === 2
-        ? { skyA: 0x09261f, skyB: 0x174b38, skyC: 0x22563a, skyD: 0x071b19, field: 0x173d2e, tileA: 0x47774a, tileB: 0x315e3c, tileLine: 0x9acb76, border: 0x37533a, gate: 0x173a2e, trim: 0xb6d875 }
-        : { skyA: 0x17192f, skyB: 0x343052, skyC: 0x3d3245, skyD: 0x0e1425, field: 0x333744, tileA: 0x5b6260, tileB: 0x464d54, tileLine: 0xb3b9a1, border: 0x5b493d, gate: 0x28233b, trim: 0xe0b879 };
-
-    const bg = this.add.graphics().setDepth(-10);
-    this.worldGraphics = bg;
-    bg.fillGradientStyle(theme.skyA, theme.skyB, theme.skyC, theme.skyD, 1);
-    bg.fillRect(0, 0, GAME_SETTINGS.canvasWidth, GAME_SETTINGS.canvasHeight);
-
-    // Each stage has its own landmark silhouette and atmosphere.
-    if (mapVariant === 1) {
-      bg.fillStyle(0xc6e5ff, 0.9); bg.fillCircle(1070, 55, 31);
-      bg.fillStyle(0x0b1730, 0.4); bg.fillCircle(1082, 46, 31);
-      bg.fillStyle(0x0a1327, 0.95);
-      for (let i = 0; i < 8; i += 1) {
-        const x = 350 + i * 110;
-        bg.fillTriangle(x - 34, 115, x, 73 - (i % 3) * 8, x + 34, 115);
-        bg.fillRect(x - 26, 115, 52, 27);
-        bg.fillStyle(0xffcf6b, 0.18); bg.fillCircle(x, 127, 3); bg.fillStyle(0x0a1327, 0.95);
-      }
-    } else if (mapVariant === 2) {
-      bg.fillStyle(0x071c16, 0.95);
-      for (let i = 0; i < 10; i += 1) {
-        const x = 230 + i * 108;
-        bg.fillRoundedRect(x, 24 + (i % 3) * 10, 13, 112, 5);
-        bg.fillRoundedRect(x + 17, 43 + (i % 2) * 8, 7, 83, 3);
-        bg.fillStyle(0x5e9b57, 0.72);
-        bg.fillTriangle(x - 25, 53 + (i % 3) * 6, x + 8, 31 + (i % 2) * 8, x + 38, 58 + (i % 2) * 5);
-        bg.fillTriangle(x - 16, 76, x + 9, 56, x + 32, 84);
-        bg.fillStyle(0x071c16, 0.95);
-      }
-      bg.fillStyle(0xa6d46a, 0.75); bg.fillCircle(1070, 55, 23);
-      bg.fillStyle(theme.skyB, 1); bg.fillCircle(1080, 47, 23);
+    const { canvasWidth: width, canvasHeight: height, gridRows, gridCols } = GAME_SETTINGS;
+    const art = sceneArtFor(this.stage);
+    if (this.textures.exists(sceneTextureKey(art))) {
+      this.worldDecor.push(this.add.image(width / 2, height / 2, sceneTextureKey(art)).setDisplaySize(width, height).setDepth(-10));
     } else {
-      bg.fillStyle(0x171627, 0.98);
-      for (let i = 0; i < 5; i += 1) {
-        const x = 390 + i * 155;
-        bg.fillTriangle(x - 60, 113, x, 60 - (i % 2) * 12, x + 60, 113);
-        bg.fillRect(x - 42, 108, 84, 20);
-        bg.fillStyle(0xe1b56b, 0.18); bg.fillRect(x - 24, 112, 7, 20); bg.fillRect(x + 17, 112, 7, 20);
-        bg.fillStyle(0x171627, 0.98);
+      const bg = this.add.graphics().setDepth(-10);
+      bg.fillStyle(0x15233c, 1).fillRect(0, 0, width, height);
+      for (let row = 0; row < gridRows; row += 1) {
+        for (let col = 0; col < gridCols; col += 1) bg.fillStyle((row + col) % 2 ? 0x2c4639 : 0x35523f, 1).fillRoundedRect(158 + col * 104, 116 + row * 83, 100, 79, 8);
       }
-      bg.fillStyle(0x80718a, 0.85); bg.fillCircle(1070, 55, 27);
-      bg.fillStyle(theme.skyB, 1); bg.fillCircle(1080, 47, 27);
+      this.worldDecor.push(bg);
     }
-
-    bg.fillStyle(theme.field, 1); bg.fillRect(0, 119, 1280, 430);
-    for (let row = 0; row < GAME_SETTINGS.gridRows; row += 1) {
-      for (let col = 0; col < GAME_SETTINGS.gridCols; col += 1) {
-        const x = 158 + col * 104;
-        const y = 116 + row * 83;
-        const colour = (row + col) % 2 === 0 ? theme.tileA : theme.tileB;
-        bg.fillStyle(colour, 0.93); bg.fillRoundedRect(x, y, 100, 79, 8);
-        bg.lineStyle(1, theme.tileLine, 0.22); bg.strokeRoundedRect(x, y, 100, 79, 8);
-        if (mapVariant === 2) {
-          bg.fillStyle(0xb9d987, 0.13);
-          bg.fillTriangle(x + 12, y + 62, x + 24, y + 44, x + 27, y + 64);
-        } else if (mapVariant === 3) {
-          bg.lineStyle(2, 0x161c2b, 0.16);
-          bg.lineBetween(x + 15, y + 17, x + 42, y + 17);
-          bg.lineBetween(x + 60, y + 55, x + 88, y + 55);
-        } else {
-          bg.fillStyle(0xc1dc82, 0.13); bg.fillCircle(x + 16 + ((row * 3 + col * 2) % 65), y + 17 + ((row + col) % 36), 2);
-        }
-      }
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    // A few drifting fireflies / embers keep the scene alive without costing frames.
+    const colour = { village: 0xffe08a, grove: 0xc8ff9a, temple: 0xffa766 }[art];
+    for (let i = 0; i < 10; i += 1) {
+      const fly = this.add.circle(180 + Math.random() * 1060, 60 + Math.random() * 520, 1.6 + Math.random() * 1.4, colour, 1).setDepth(-5).setAlpha(0).setBlendMode(Phaser.BlendModes.ADD);
+      this.tweens.add({ targets: fly, alpha: 0.85, duration: 900 + Math.random() * 1400, delay: Math.random() * 2500, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+      this.tweens.add({ targets: fly, x: fly.x + (Math.random() - 0.5) * 150, y: fly.y - 20 - Math.random() * 50, duration: 5000 + Math.random() * 4000, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+      this.worldDecor.push(fly);
     }
-    bg.fillStyle(theme.border, 1); bg.fillRoundedRect(20, 111, 120, 445, 12);
-    bg.fillStyle(theme.gate, 1); bg.fillRoundedRect(37, 133, 86, 398, 8);
-    bg.lineStyle(3, theme.trim, 0.9); bg.strokeRoundedRect(36, 132, 88, 400, 8);
-    bg.fillStyle(mapVariant === 3 ? 0xc18a6e : mapVariant === 2 ? 0x90c75d : 0xffae42, 0.35); bg.fillCircle(78, 149, 35);
-    bg.fillStyle(theme.trim, 1); bg.fillCircle(78, 149, 10);
-    bg.fillStyle(0x101a2a, 1); bg.fillRoundedRect(23, 550, 112, 45, 10);
-    bg.lineStyle(2, theme.trim, 0.8); bg.strokeRoundedRect(23, 550, 112, 45, 10);
-
-    const baseLabels = ['หมู่บ้าน', 'ป่ากล้วย', 'วัดร้าง'];
-    const baseLabel = this.add.text(79, 571, baseLabels[mapVariant - 1] ?? 'ฐานป้องกัน', {
-      fontFamily: 'Tahoma, Arial, sans-serif', fontSize: '17px', color: '#fff0c7', fontStyle: 'bold',
-    }).setOrigin(0.5).setDepth(10);
-    const stageTitle = this.add.text(640, 22, stageConfig.name, {
-      fontFamily: 'Tahoma, Arial, sans-serif', fontSize: '20px', color: '#f7e3b4',
-      fontStyle: 'bold', stroke: '#18213a', strokeThickness: 4,
-    }).setOrigin(0.5).setDepth(20);
-    const instructions = this.add.text(640, 50, 'แตะช่องว่างเพื่อวางตัวละคร · ตอบคำถามเพื่อรับพลังอาคม', {
-      fontFamily: 'Tahoma, Arial, sans-serif', fontSize: '14px', color: '#d7e6f5',
-      stroke: '#18213a', strokeThickness: 3,
-    }).setOrigin(0.5).setDepth(20);
-    this.worldDecor.push(baseLabel, stageTitle, instructions);
-
-    if (!this.uiTexts.has('mana')) this.makeUiText('mana', 176, 25, `☀ ${this.gameSettings.startingMana}`, '#ffdc79', '22px');
-    if (!this.uiTexts.has('health')) this.makeUiText('health', 1050, 25, `❤ ${this.health}/${this.gameSettings.baseHealth}`, '#ff8292', '22px');
-    if (!this.uiTexts.has('score')) this.makeUiText('score', 1150, 25, '★ 0', '#fff0b4', '18px');
-    if (!this.uiTexts.has('wave')) this.makeUiText('wave', 1150, 54, 'ผี 0/10', '#deefff', '14px');
-  }
-
-  private makeUiText(key: string, x: number, y: number, value: string, color: string, fontSize: string): void {
-    const text = this.add.text(x, y, value, { fontFamily: 'Tahoma, Arial, sans-serif', fontSize, color, fontStyle: 'bold', stroke: '#101a2e', strokeThickness: 4 }).setOrigin(0.5);
-    text.setDepth(30);
-    this.uiTexts.set(key, text);
   }
 
   private handleBoardTap(x: number, y: number): void {
@@ -757,10 +679,6 @@ export class GameScene extends Phaser.Scene {
 
   private pushStats(): void {
     const stats = this.getStats();
-    this.uiTexts.get('mana')?.setText(`☀ ${stats.mana}`);
-    this.uiTexts.get('health')?.setText(`❤ ${stats.health}/${this.gameSettings.baseHealth}`);
-    this.uiTexts.get('score')?.setText(`★ ${stats.score}`);
-    this.uiTexts.get('wave')?.setText(`ผี ${stats.spawned}/${stats.target}`);
     this.game.events.emit('stats-changed', stats);
   }
 
@@ -770,14 +688,20 @@ export class GameScene extends Phaser.Scene {
 }
 
 export function createGame(parent: HTMLElement): Phaser.Game {
+  // iPad screens are 2x: draw at up to 2x so the painted characters stay sharp.
+  const scale = Math.min(2, Math.max(1, Math.ceil(window.devicePixelRatio || 1)));
+  const width = GAME_SETTINGS.canvasWidth * scale;
+  const height = GAME_SETTINGS.canvasHeight * scale;
   return new Phaser.Game({
     type: Phaser.AUTO,
     parent,
-    width: GAME_SETTINGS.canvasWidth,
-    height: GAME_SETTINGS.canvasHeight,
+    width,
+    height,
     backgroundColor: '#0d1731',
+    // All sound goes through src/audio/sound.ts; a second audio context only competes with it on iPad.
+    audio: { noAudio: true },
     render: { antialias: true, pixelArt: false, roundPixels: true },
-    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH, width: GAME_SETTINGS.canvasWidth, height: GAME_SETTINGS.canvasHeight },
+    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH, width, height },
     input: { activePointers: 3, touch: { capture: true } },
     scene: [GameScene],
   });

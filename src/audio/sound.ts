@@ -14,6 +14,12 @@ const GAIN: Partial<Record<SfxName, number>> = { shoot: 0.35, 'ghost-spawn': 0.4
 
 export interface SoundSettings { muted: boolean; musicVolume: number; sfxVolume: number }
 
+// 0.1 s of silence. Looping it in an <audio> element moves older iPads from the ringer channel
+// (muted by silent mode) to the media channel, which Web Audio then follows.
+const SILENCE = 'data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACA' + 'gICA'.repeat(266) + 'gA==';
+
+type AudioSessionNavigator = Navigator & { audioSession?: { type: string } };
+
 const audioUrl = (name: string) => `./audio/${name}.mp3`;
 
 class SoundManager {
@@ -26,6 +32,8 @@ class SoundManager {
   private musicSource: AudioBufferSourceNode | null = null;
   private currentMusic: MusicName | null = null;
   private wantedMusic: MusicName | null = null;
+  private silence: HTMLAudioElement | null = null;
+  private resumeFailures = 0;
   private settings: SoundSettings = { muted: false, musicVolume: 0.45, sfxVolume: 0.8 };
 
   private context(): AudioContext | null {
@@ -33,19 +41,55 @@ class SoundManager {
     const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) return null;
     this.ctx = new Ctor();
+    this.ctx.onstatechange = () => this.syncMusic();
     this.musicGain = this.ctx.createGain(); this.musicGain.connect(this.ctx.destination);
     this.sfxGain = this.ctx.createGain(); this.sfxGain.connect(this.ctx.destination);
     this.applyVolumes();
     return this.ctx;
   }
 
-  /** Must run inside a user gesture on iOS; safe to call on every tap. */
+  /** True once the browser lets sound out. */
+  get ready(): boolean { return this.ctx?.state === 'running'; }
+
+  /**
+   * Must run inside a user gesture that iOS accepts for audio: the END of a tap (pointerup, touchend, click),
+   * not its start. Safe to call on every tap.
+   */
   unlock(): void {
-    const ctx = this.context();
+    this.useMediaChannel();
+    let ctx = this.context();
     if (!ctx) return;
-    if (ctx.state === 'suspended') void ctx.resume().then(() => this.syncMusic());
+    // After a call, Siri or a long sleep iOS can leave the context "interrupted" for good: start a fresh one.
+    if (ctx.state !== 'running' && this.resumeFailures >= 3) {
+      void ctx.close().catch(() => undefined);
+      this.ctx = null; this.musicSource = null; this.currentMusic = null; this.resumeFailures = 0;
+      ctx = this.context()!;
+    }
+    if (ctx.state !== 'running') {
+      const resuming = ctx;
+      this.resumeFailures += 1;
+      const source = resuming.createBufferSource();
+      source.buffer = resuming.createBuffer(1, 1, 22050); source.connect(resuming.destination); source.start();
+      void resuming.resume().then(() => { if (resuming.state === 'running') this.resumeFailures = 0; this.syncMusic(); }).catch(() => undefined);
+    }
     if (!this.buffers.size && !this.loading.size) SFX.forEach((name) => void this.load(name));
     this.syncMusic();
+  }
+
+  /** Play through the iPad's silent mode, like a video would, unless the player muted the game. */
+  private useMediaChannel(): void {
+    const session = (navigator as AudioSessionNavigator).audioSession;
+    if (session) { try { session.type = this.settings.muted ? 'auto' : 'playback'; } catch { /* keep the default */ } return; }
+    if (!/iPad|iPhone|Macintosh/.test(navigator.userAgent) || navigator.maxTouchPoints < 2) return;
+    if (!this.silence) { this.silence = new Audio(SILENCE); this.silence.loop = true; this.silence.setAttribute('playsinline', ''); }
+    if (this.settings.muted) this.silence.pause();
+    else if (this.silence.paused) void this.silence.play().catch(() => undefined);
+  }
+
+  /** Silence everything while the app is in the background; wake up again when it returns. */
+  setVisible(visible: boolean): void {
+    if (!this.ctx) return;
+    if (visible) { void this.ctx.resume().catch(() => undefined); } else { this.silence?.pause(); void this.ctx.suspend().catch(() => undefined); }
   }
 
   configure(next: SoundSettings): void {
