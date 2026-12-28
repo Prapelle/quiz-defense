@@ -11,11 +11,11 @@ describe('game configuration', () => {
     expect(GAME_SETTINGS.questionIntervalMs).toBe(15000);
   });
 
-  it('sets Kumarn to generate 10 mana every five seconds', () => {
-    const kumarn = PLANTS.find((plant) => plant.id === 'kumarn')!;
-    expect(kumarn.manaEveryMs).toBe(5000);
-    expect(kumarn.manaGain).toBe(10);
-    expect(kumarn.description).toContain('+10');
+  it('sets the lotus to generate 10 mana every five seconds', () => {
+    const lotus = PLANTS.find((plant) => plant.id === 'lotus')!;
+    expect(lotus.manaEveryMs).toBe(5000);
+    expect(lotus.manaGain).toBe(10);
+    expect(lotus.description).toContain('+10');
   });
 
   it('increases ghost attack damage by type', () => {
@@ -32,28 +32,29 @@ describe('game configuration', () => {
   });
 
   it('has the required mana, ranged, slowing, defensive and splash roles', () => {
-    const kumarn = PLANTS.find((plant) => plant.id === 'kumarn')!;
-    expect(kumarn.manaEveryMs).toBeGreaterThan(0);
-    expect(kumarn.manaGain).toBeGreaterThan(0);
-    expect(PLANTS.find((plant) => plant.id === 'lotus')?.attackRange).toBeGreaterThan(0);
+    const lotus = PLANTS.find((plant) => plant.id === 'lotus')!;
+    expect(lotus.manaEveryMs).toBeGreaterThan(0);
+    expect(lotus.manaGain).toBeGreaterThan(0);
+    expect(lotus.attackDamage).toBe(0);
+    expect(PLANTS.find((plant) => plant.id === 'kumarn')?.attackRange).toBeGreaterThan(0);
     expect(PLANTS.find((plant) => plant.id === 'bindLotus')?.slowMs).toBeGreaterThan(0);
     expect(PLANTS.find((plant) => plant.id === 'ward')?.hp).toBeGreaterThan(PLANTS.find((plant) => plant.id === 'lotus')!.hp);
     expect(PLANTS.find((plant) => plant.id === 'fireLotus')?.splashRadius).toBeGreaterThan(0);
   });
 
   it('keeps attack roles distinct and broadly comparable in sustained damage', () => {
-    const lotus = PLANTS.find((plant) => plant.id === 'lotus')!;
+    const kumarn = PLANTS.find((plant) => plant.id === 'kumarn')!;
     const bindLotus = PLANTS.find((plant) => plant.id === 'bindLotus')!;
     const fireLotus = PLANTS.find((plant) => plant.id === 'fireLotus')!;
-    const dps = (plant: typeof lotus) => plant.attackDamage * 1000 / plant.attackMs;
+    const dps = (plant: typeof kumarn) => plant.attackDamage * 1000 / plant.attackMs;
 
-    expect(lotus.attackDamage).toBeGreaterThan(24);
+    expect(kumarn.attackDamage).toBeGreaterThan(24);
     expect(bindLotus.slowMs).toBeGreaterThan(bindLotus.attackMs);
-    expect(dps(bindLotus)).toBeLessThan(dps(lotus));
+    expect(dps(bindLotus)).toBeLessThan(dps(kumarn));
     // The bomb guardian is a one-shot area blast rather than a repeating attacker.
     expect(fireLotus.fuseMs).toBe(3000);
     expect(fireLotus.splashRadius).toBe(1);
-    expect(fireLotus.attackDamage).toBeGreaterThan(lotus.attackDamage * 3);
+    expect(fireLotus.attackDamage).toBeGreaterThan(kumarn.attackDamage * 3);
   });
 
   it('defines increasing wave difficulty across stages', () => {

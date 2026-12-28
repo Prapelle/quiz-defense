@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { GAME_SETTINGS, GHOST_ABILITY, GHOSTS, BOSSES, PLANTS, STAGES, type GhostConfig, type PlantConfig, type PlantId, type GhostId, type BossConfig } from './config';
 import { CHARACTER_ATLAS_DATA_URL, CHARACTER_FRAME_SIZE, CHARACTER_FRAMES } from '../data/characterAtlas';
 import { BOSS_ART, bossArtUrl, bossTextureKey, ghostArtUrl, ghostTextureKey, ghostWalkTextureKey, GHOST_WALK, walkFrameAt, type GhostWalkSheet } from '../data/ghostArt';
+import { PLANT_ANIM, plantAnimTextureKey, plantFrameAt, type PlantAnimSheet } from '../data/plantArt';
 import { baseDamageForLeak, isGhostUntargetable, resolvePlantUnlocks, resolveQuizAnswer, smokeDamage } from './rules';
 import type { GameSettings } from '../types';
 
@@ -20,7 +21,7 @@ export interface GameStats {
   stageName: string;
   status: 'playing' | 'won' | 'lost';
 }
-interface PlantUnit { config: PlantConfig; row: number; col: number; x: number; y: number; hp: number; sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Text | Phaser.GameObjects.Graphics; lastAction: number; charmedUntil: number; explodeAt?: number; }
+interface PlantUnit { config: PlantConfig; row: number; col: number; x: number; y: number; hp: number; sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Text | Phaser.GameObjects.Graphics; lastAction: number; charmedUntil: number; explodeAt?: number; anim?: PlantAnimSheet; lastShotAt?: number; }
 interface GhostUnit { config: GhostConfig; row: number; x: number; y: number; hp: number; sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Text; baseScaleX: number; baseScaleY: number; slowUntil: number; lastAttack: number; boss?: BossConfig; bossAbilityElapsed?: number; tigerForm?: boolean; nextAbilityAt: number; abilityUntil: number; vanishUsed: boolean; walk?: GhostWalkSheet; walkedMs?: number; }
 interface Projectile { circle: Phaser.GameObjects.Arc; x: number; y: number; target: GhostUnit; speed: number; damage: number; splash: number; slowMs?: number; }
 
@@ -28,7 +29,7 @@ export class GameScene extends Phaser.Scene {
   private plants: PlantUnit[] = [];
   private ghosts: GhostUnit[] = [];
   private projectiles: Projectile[] = [];
-  private selectedPlant: PlantId = 'lotus';
+  private selectedPlant: PlantId = 'kumarn';
   private stage: number = 1;
   private mana: number = GAME_SETTINGS.startingMana;
   private health: number = GAME_SETTINGS.baseHealth;
@@ -64,6 +65,10 @@ export class GameScene extends Phaser.Scene {
     for (const ghost of GHOSTS) {
       const walk = GHOST_WALK[ghost.id];
       if (walk) this.load.spritesheet(ghostWalkTextureKey(ghost.id), walk.url, { frameWidth: walk.frameWidth, frameHeight: walk.frameHeight });
+    }
+    for (const plant of PLANTS) {
+      const anim = PLANT_ANIM[plant.id];
+      if (anim) this.load.spritesheet(plantAnimTextureKey(plant.id), anim.url, { frameWidth: anim.frameWidth, frameHeight: anim.frameHeight });
     }
     for (const art of BOSS_ART) this.load.image(bossTextureKey(art), bossArtUrl(art));
   }
@@ -269,8 +274,11 @@ export class GameScene extends Phaser.Scene {
     const py = 154 + row * 83;
     const hasPlantFrame = Object.prototype.hasOwnProperty.call(CHARACTER_FRAMES, config.id);
     const plantFrame = hasPlantFrame ? CHARACTER_FRAMES[config.id] : 0;
+    const anim = this.textures.exists(plantAnimTextureKey(config.id)) ? PLANT_ANIM[config.id] : undefined;
     const sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Text | Phaser.GameObjects.Graphics = config.fuseMs
       ? this.drawBombPot(px, py)
+      : anim
+      ? this.add.image(px, py, plantAnimTextureKey(config.id), 0).setScale(anim.height / anim.frameHeight).setOrigin(0.5, 1 - anim.footY / anim.height).setDepth(5)
       : this.textures.exists('character-atlas') && hasPlantFrame
         ? this.add.image(px, py, 'character-atlas', plantFrame).setDisplaySize(config.id === 'ward' ? 60 : 56, 56).setDepth(5)
         : this.add.text(px, py, config.emoji, { fontFamily: 'Apple Color Emoji, Segoe UI Emoji, sans-serif', fontSize: config.id === 'ward' ? '48px' : '42px', stroke: '#112236', strokeThickness: 2 }).setOrigin(0.5).setDepth(5);
@@ -279,8 +287,8 @@ export class GameScene extends Phaser.Scene {
     // Keep the placement ring and HP bar attached to the protector sprite.
     sprite.setData('ring', ring);
     sprite.setData('hpBar', hpBar);
-    if (!config.fuseMs) this.tweens.add({ targets: sprite, angle: { from: -2, to: 2 }, duration: 720, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-    this.plants.push({ config, row, col, x: px, y: py, hp: config.hp, sprite, lastAction: this.simulationTime, charmedUntil: 0, explodeAt: config.fuseMs ? this.simulationTime + config.fuseMs : undefined });
+    if (!config.fuseMs && !anim) this.tweens.add({ targets: sprite, angle: { from: -2, to: 2 }, duration: 720, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    this.plants.push({ config, row, col, x: px, y: py, hp: config.hp, sprite, lastAction: this.simulationTime, charmedUntil: 0, explodeAt: config.fuseMs ? this.simulationTime + config.fuseMs : undefined, anim });
     this.sfx('place');
     if (config.fuseMs) this.game.events.emit('toast', `วางระเบิดอาคมแล้ว! จะระเบิดใน ${Math.round(config.fuseMs / 1000)} วินาที`);
     this.pushStats();
@@ -378,27 +386,37 @@ export class GameScene extends Phaser.Scene {
       const ratio = Math.max(0, Math.min(1, plant.hp / plant.config.hp));
       const colour = ratio > 0.55 ? 0x69da9d : ratio > 0.25 ? 0xffcf65 : 0xf27683;
       hpBar.clear();
-      hpBar.fillStyle(0x17202c, 0.95).fillRoundedRect(plant.x - 20, plant.y - 34, 40, 5, 2);
-      hpBar.fillStyle(colour, 1).fillRoundedRect(plant.x - 20, plant.y - 34, 40 * ratio, 5, 2);
+      const barY = plant.y - (plant.anim ? 46 : 34);
+      hpBar.fillStyle(0x17202c, 0.95).fillRoundedRect(plant.x - 20, barY, 40, 5, 2);
+      hpBar.fillStyle(colour, 1).fillRoundedRect(plant.x - 20, barY, 40 * ratio, 5, 2);
     }
     if (plant.config.manaEveryMs && now - plant.lastAction >= plant.config.manaEveryMs) {
       plant.lastAction = now;
       const manaGain = plant.config.manaGain ?? 0;
       this.mana += manaGain;
-      this.game.events.emit('toast', `กุมารวิญญาณสร้างพลังอาคม +${manaGain}`);
+      this.game.events.emit('toast', `${plant.config.name}สร้างพลังอาคม +${manaGain}`);
       this.pushStats();
     }
     if (charmed) return;
     // Headless ghost (fear): protectors nearby attack at half speed.
     const afraid = this.ghosts.some((g) => g.config.ability === 'fear' && Math.hypot(g.x - plant.x, g.y - plant.y) <= GHOST_ABILITY.fearRadius);
     const attackMs = plant.config.attackMs * (afraid ? GHOST_ABILITY.fearAttackSlowdown : 1);
-    if (!plant.config.attackDamage || now - plant.lastAction < attackMs) return;
+    const untilShot = plant.config.attackDamage ? attackMs - (now - plant.lastAction) : Infinity;
+    // Look for a target slightly early so the wind-up plays only when a shot is really coming.
+    if (untilShot > (plant.anim ? plant.anim.windupFrames * plant.anim.actionMs : 0)) { this.animatePlant(plant, now); return; }
     const target = this.ghosts.find((g) => g.row === plant.row && g.x < plant.x + plant.config.attackRange && g.x > plant.x + 15 && !isGhostUntargetable(g.config.ability, g.abilityUntil, now));
-    if (!target) return;
-    plant.lastAction = now;
-    const circle = this.add.circle(plant.x + 22, plant.y - 7, 6, afraid ? 0xb7a9d6 : 0x9aebff).setStrokeStyle(2, 0xe7fcff).setDepth(8);
+    if (!target || untilShot > 0) { this.animatePlant(plant, now, target ? untilShot : undefined); return; }
+    plant.lastAction = now; plant.lastShotAt = now;
+    this.animatePlant(plant, now);
+    const muzzle = plant.anim?.muzzle ?? { x: 22, y: -7 };
+    const circle = this.add.circle(plant.x + muzzle.x, plant.y + muzzle.y, 6, afraid ? 0xb7a9d6 : 0x9aebff).setStrokeStyle(2, 0xe7fcff).setDepth(8);
     this.sfx('shoot');
-    this.projectiles.push({ circle, x: plant.x + 22, y: plant.y - 7, target, speed: 420, damage: plant.config.attackDamage, splash: plant.config.splashRadius ?? 0, slowMs: plant.config.slowMs });
+    this.projectiles.push({ circle, x: plant.x + muzzle.x, y: plant.y + muzzle.y, target, speed: 420, damage: plant.config.attackDamage, splash: plant.config.splashRadius ?? 0, slowMs: plant.config.slowMs });
+  }
+
+  private animatePlant(plant: PlantUnit, now: number, untilShot?: number): void {
+    if (!plant.anim || !(plant.sprite instanceof Phaser.GameObjects.Image)) return;
+    plant.sprite.setFrame(plantFrameAt(plant.anim, now, plant.lastShotAt === undefined ? undefined : now - plant.lastShotAt, untilShot));
   }
 
   private firstAbilityDelay(config: GhostConfig): number {
@@ -673,7 +691,7 @@ export class GameScene extends Phaser.Scene {
     this.stage = Math.max(1, Math.min(STAGES.length, Math.floor(stage)));
     this.drawWorld();
     this.mana = this.gameSettings.startingMana; this.health = this.gameSettings.baseHealth; this.score = 0; this.kills = 0; this.spawned = 0; this.streak = 0;
-    this.spawnElapsed = 0; this.waveBreakElapsed = 0; this.currentWaveIndex = 0; this.waveWaiting = false; this.status = 'playing'; this.selectedPlant = 'lotus';
+    this.spawnElapsed = 0; this.waveBreakElapsed = 0; this.currentWaveIndex = 0; this.waveWaiting = false; this.status = 'playing'; this.selectedPlant = 'kumarn';
     this.speedMultiplier = 1; this.simulationTime = 0; this.quizElapsed = 0; this.quizReady = false; this.quizModalOpen = false;
     this.unlockedPlants = new Set(PLANTS.filter((plant) => plant.unlockAtStreak === 0).map((plant) => plant.id));
     this.pushStats();
