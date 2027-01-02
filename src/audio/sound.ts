@@ -94,6 +94,8 @@ class SoundManager {
 
   configure(next: SoundSettings): void {
     this.settings = next;
+    // Unmuting must switch the channel now, not on the next tap.
+    if (this.ctx) this.useMediaChannel();
     this.applyVolumes();
     this.syncMusic();
   }

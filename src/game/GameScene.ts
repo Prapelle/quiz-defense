@@ -4,7 +4,7 @@ import { CHARACTER_ATLAS_DATA_URL, CHARACTER_FRAME_SIZE, CHARACTER_FRAMES } from
 import { BOSS_ANIM, BOSS_ART, bossAnimTextureKey, bossArtUrl, bossTextureKey, castFrameAt, type BossAnimSheet, ghostArtUrl, ghostTextureKey, ghostWalkTextureKey, GHOST_WALK, walkFrameAt, type GhostWalkSheet } from '../data/ghostArt';
 import { SCENE_ART, sceneArtFor, sceneArtUrl, sceneTextureKey } from '../data/sceneArt';
 import { PLANT_ANIM, plantAnimTextureKey, fuseFrameAt, plantFrameAt, type PlantAnimSheet } from '../data/plantArt';
-import { baseDamageForLeak, isGhostUntargetable, resolvePlantUnlocks, resolveQuizAnswer, smokeDamage, ghostHpForStage } from './rules';
+import { nearestTarget, baseDamageForLeak, isGhostUntargetable, resolvePlantUnlocks, resolveQuizAnswer, smokeDamage, ghostHpForStage } from './rules';
 import type { GameSettings } from '../types';
 
 export interface GameStats {
@@ -23,7 +23,7 @@ export interface GameStats {
   status: 'playing' | 'won' | 'lost';
 }
 interface PlantUnit { config: PlantConfig; row: number; col: number; x: number; y: number; hp: number; sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Text | Phaser.GameObjects.Graphics; lastAction: number; charmedUntil: number; explodeAt?: number; anim?: PlantAnimSheet; lastShotAt?: number; }
-interface GhostUnit { config: GhostConfig; row: number; x: number; y: number; hp: number; sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Text; baseScaleX: number; baseScaleY: number; slowUntil: number; lastAttack: number; boss?: BossConfig; bossAbilityElapsed?: number; tigerForm?: boolean; nextAbilityAt: number; abilityUntil: number; vanishUsed: boolean; walk?: GhostWalkSheet; walkedMs?: number; bossAnim?: BossAnimSheet; castAt?: number; }
+interface GhostUnit { config: GhostConfig; row: number; x: number; y: number; hp: number; sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Text; baseScaleX: number; baseScaleY: number; slowUntil: number; lastAttack: number; boss?: BossConfig; bossAbilityElapsed?: number; tigerForm?: boolean; nextAbilityAt: number; abilityUntil: number; vanishUsed: boolean; walk?: GhostWalkSheet; walkedMs?: number; bossAnim?: BossAnimSheet; castAt?: number; /** How far the sprite still trails behind `x` after a long stride. */ glide?: number; }
 interface Projectile { circle: Phaser.GameObjects.Arc; x: number; y: number; target: GhostUnit; speed: number; damage: number; splash: number; slowMs?: number; }
 
 export class GameScene extends Phaser.Scene {
@@ -47,7 +47,7 @@ export class GameScene extends Phaser.Scene {
   private speedMultiplier: 1 | 2 | 3 = 1;
   private simulationTime = 0;
   private quizElapsed = 0;
-  private quizReady = false;
+  private quizCountdown = -1;
   private quizModalOpen = false;
   private worldDecor: Phaser.GameObjects.GameObject[] = [];
   private gameSettings: GameSettings = { rewardCorrect: GAME_SETTINGS.rewardCorrect, startingMana: GAME_SETTINGS.startingMana, baseHealth: GAME_SETTINGS.baseHealth, questionStreakBonus: GAME_SETTINGS.questionStreakBonus, questionStreakEvery: GAME_SETTINGS.questionStreakEvery, enemySpawnMs: GAME_SETTINGS.enemySpawnMs, soundMuted: false, musicVolume: 0.45, sfxVolume: 0.8 };
@@ -89,10 +89,8 @@ export class GameScene extends Phaser.Scene {
     this.events.on('set-game-settings', (settings: GameSettings) => { this.gameSettings = { ...this.gameSettings, ...settings }; });
     this.events.on('set-speed', (speed: 1 | 2 | 3) => { this.speedMultiplier = speed; });
     this.events.on('answer-question', (data: { correct: boolean; reward: number; streakEvery: number; streakBonus: number }) => this.applyAnswer(data));
-    this.events.on('request-question', () => this.requestQuiz());
     this.events.on('quiz-unavailable', () => {
       this.quizModalOpen = false;
-      this.quizReady = false;
       this.quizElapsed = 0;
     });
     this.events.on('scene-ready', () => this.pushStats());
@@ -109,10 +107,12 @@ export class GameScene extends Phaser.Scene {
     this.simulationTime += scaledDelta;
     // Quiz cooldown is wall-clock time, independent of accelerated battle speed.
     this.quizElapsed += realDelta;
-    if (this.quizElapsed >= GAME_SETTINGS.questionIntervalMs && !this.quizModalOpen) {
+    const countdown = Math.max(0, Math.ceil((GAME_SETTINGS.questionIntervalMs - this.quizElapsed) / 1000));
+    if (countdown !== this.quizCountdown) { this.quizCountdown = countdown; this.game.events.emit('quiz-countdown', countdown); }
+    if (this.quizElapsed >= GAME_SETTINGS.questionIntervalMs) {
       this.quizElapsed = 0;
-      this.quizReady = true;
-      this.requestQuiz();
+      this.quizModalOpen = true;
+      this.game.events.emit('quiz-requested');
     }
     delta = scaledDelta;
     this.spawnElapsed += delta;
@@ -132,7 +132,7 @@ export class GameScene extends Phaser.Scene {
         this.currentWaveIndex += 1;
         this.spawnElapsed = 0;
         this.sfx('wave');
-        this.game.events.emit('toast', `Wave ${this.currentWaveIndex + 1} กำลังมา!`);
+        this.game.events.emit('toast', `รอบที่ ${this.currentWaveIndex + 1} กำลังมา!`);
       }
     } else if (!waveComplete && !this.waveWaiting) {
       const spawnInterval = Math.max(2200, Math.round(this.gameSettings.enemySpawnMs * stageConfig.spawnMs / GAME_SETTINGS.enemySpawnMs));
@@ -351,7 +351,7 @@ export class GameScene extends Phaser.Scene {
     const untilShot = attackMs - (now - plant.lastAction);
     // Look for a target slightly early so the wind-up plays only when a shot is really coming.
     if (untilShot > (plant.anim ? plant.anim.windupFrames * plant.anim.actionMs : 0)) { this.animatePlant(plant, now); return; }
-    const target = this.ghosts.find((g) => g.row === plant.row && g.x < plant.x + plant.config.attackRange && g.x > plant.x + 15 && !isGhostUntargetable(g.config.ability, g.abilityUntil, now));
+    const target = nearestTarget(this.ghosts.filter((g) => g.row === plant.row && !isGhostUntargetable(g.config.ability, g.abilityUntil, now)), plant.x + 15, plant.x + plant.config.attackRange);
     if (!target || untilShot > 0) { this.animatePlant(plant, now, target ? untilShot : undefined); return; }
     plant.lastAction = now; plant.lastShotAt = now;
     this.animatePlant(plant, now);
@@ -403,8 +403,8 @@ export class GameScene extends Phaser.Scene {
         const limit = ahead ? ahead.x + 30 : -Infinity;
         const targetX = Math.max(limit, ghost.x - GHOST_ABILITY.lungeDistance);
         if (targetX < ghost.x - 4) {
+          ghost.glide = (ghost.glide ?? 0) + ghost.x - targetX;
           ghost.x = targetX;
-          this.tweens.add({ targets: ghost.sprite, x: targetX, duration: 220, ease: 'Quad.out' });
           this.floatLabel(ghost, 'ก้าวยาว!', '#ffd38a');
         }
       } else if (ability === 'laneHop') {
@@ -447,6 +447,8 @@ export class GameScene extends Phaser.Scene {
     // Krasue floats over the ward pillar only; Krahang flies over every protector.
     const blocker = ghost.config.flyOverAll ? undefined : this.plants.find((p) => p.row === ghost.row && Math.abs(p.x - ghost.x) < 30 && (!ghost.config.flying || p.config.id !== 'ward'));
     const slowFactor = ghost.slowUntil > now ? 0.43 : 1;
+    // The stride lands at once for the rules; the sprite catches up over about a quarter of a second.
+    if (ghost.glide) { ghost.glide = Math.max(0, ghost.glide - GHOST_ABILITY.lungeDistance * delta / 240); ghost.sprite.setX(ghost.x + ghost.glide); }
     // Driven by simulation time, so the walk follows game speed, slows and pauses. Walkers also stop at a blocker.
     if (ghost.walk && (!blocker || ghost.walk.floats) && ghost.sprite instanceof Phaser.GameObjects.Image) {
       ghost.walkedMs = (ghost.walkedMs ?? 0) + slowFactor * delta;
@@ -462,7 +464,7 @@ export class GameScene extends Phaser.Scene {
         ghost.lastAttack = now;
         if (ghost.bossAnim?.castOnAttack) ghost.castAt = now;
         // Lunge forward briefly as the attack animation.
-        this.tweens.add({ targets: ghost.sprite, x: ghost.x - 10, duration: 110, yoyo: true, ease: 'Quad.out' });
+        if (!ghost.glide) this.tweens.add({ targets: ghost.sprite, x: ghost.x - 10, duration: 110, yoyo: true, ease: 'Quad.out' });
         const damage = Math.min(blocker.hp, ghost.config.damage);
         this.damagePlant(blocker, ghost.config.damage);
         if (ghost.config.ability === 'lifesteal' && damage > 0) {
@@ -472,7 +474,7 @@ export class GameScene extends Phaser.Scene {
       }
     } else {
       ghost.x -= ghost.config.speed * slowFactor * delta / 1000;
-      ghost.sprite.setX(ghost.x);
+      ghost.sprite.setX(ghost.x + (ghost.glide ?? 0));
       if (ghost.x < 80) {
         this.health -= baseDamageForLeak(Boolean(ghost.boss));
         this.health = Math.max(0, this.health);
@@ -592,7 +594,8 @@ export class GameScene extends Phaser.Scene {
     if (ghost.hp <= 0) {
       this.kills += 1; this.score += ghost.config.reward;
       this.mana += GAME_SETTINGS.killManaReward;
-      this.game.events.emit('toast', `กำจัดผีได้ +${GAME_SETTINGS.killManaReward} พลังอาคม`);
+      // Shown where the ghost fell: a screen-wide message per kill would hide boss and wave warnings.
+      this.floatText(ghost.x, ghost.y - 20, `☀ +${GAME_SETTINGS.killManaReward}`, '#ffdc79');
       this.ghosts = this.ghosts.filter((g) => g !== ghost);
       this.sfx('ghost-die');
       this.destroyGhostSprite(ghost, true);
@@ -614,19 +617,8 @@ export class GameScene extends Phaser.Scene {
     this.game.events.emit('sfx', name);
   }
 
-  private requestQuiz(): void {
-    if (this.status !== 'playing' || this.quizModalOpen) return;
-    if (!this.quizReady) {
-      this.game.events.emit('toast', `คำถามถัดไปจะมาใน ${Math.max(1, Math.ceil((GAME_SETTINGS.questionIntervalMs - this.quizElapsed) / 1000))} วินาที`);
-      return;
-    }
-    this.quizModalOpen = true;
-    this.game.events.emit('quiz-requested');
-  }
-
   private applyAnswer(data: { correct: boolean; reward: number; streakEvery: number; streakBonus: number }): void {
     if (this.status !== 'playing') return;
-    this.quizReady = false;
     this.quizModalOpen = false;
     this.quizElapsed = 0;
     const resolution = resolveQuizAnswer(data.correct, this.streak, data.reward, data.streakEvery, data.streakBonus);
@@ -634,13 +626,10 @@ export class GameScene extends Phaser.Scene {
     if (data.correct) {
       const unlocks = resolvePlantUnlocks(this.streak, [...this.unlockedPlants]);
       this.unlockedPlants = new Set(unlocks.unlockedPlants);
-      if (unlocks.newlyUnlocked.length) {
-        const names = unlocks.newlyUnlocked.map((id) => PLANTS.find((plant) => plant.id === id)?.name ?? id);
-        this.game.events.emit('toast', `ปลดล็อกแล้ว: ${names.join('、')}!`);
-      }
+      const names = unlocks.newlyUnlocked.map((id) => PLANTS.find((plant) => plant.id === id)?.name ?? id);
       this.mana += resolution.manaReward;
       this.score += resolution.scoreReward;
-      this.game.events.emit('toast', `ตอบถูก! +${resolution.manaReward} พลังอาคม${resolution.bonus ? ' (โบนัสตอบต่อเนื่อง)' : ''}`);
+      this.game.events.emit('toast', `ตอบถูก! +${resolution.manaReward} พลังอาคม${resolution.bonus ? ' (โบนัสตอบต่อเนื่อง)' : ''}${names.length ? ` · ปลดล็อก ${names.join(', ')}` : ''}`);
     } else {
       this.game.events.emit('toast', 'ยังไม่ถูกนะ ลองอ่านเฉลยแล้วสู้ต่อได้เลย');
     }
@@ -656,7 +645,7 @@ export class GameScene extends Phaser.Scene {
     this.drawWorld();
     this.mana = this.gameSettings.startingMana; this.health = this.gameSettings.baseHealth; this.score = 0; this.kills = 0; this.spawned = 0; this.streak = 0;
     this.spawnElapsed = 0; this.waveBreakElapsed = 0; this.currentWaveIndex = 0; this.waveWaiting = false; this.status = 'playing'; this.selectedPlant = 'kumarn';
-    this.speedMultiplier = 1; this.simulationTime = 0; this.quizElapsed = 0; this.quizReady = false; this.quizModalOpen = false;
+    this.speedMultiplier = 1; this.simulationTime = 0; this.quizElapsed = 0; this.quizCountdown = -1; this.quizModalOpen = false;
     this.unlockedPlants = new Set(PLANTS.filter((plant) => plant.unlockAtStreak === 0).map((plant) => plant.id));
     this.pushStats();
   }

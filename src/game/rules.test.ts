@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseDamageForLeak, isGhostUntargetable, resolvePlantUnlocks, resolveQuizAnswer, smokeDamage, starsForResult, ghostHpForStage } from './rules';
+import { baseDamageForLeak, isGhostUntargetable, resolvePlantUnlocks, resolveQuizAnswer, smokeDamage, starsForResult, ghostHpForStage, nearestTarget } from './rules';
 
 describe('resolveQuizAnswer', () => {
   it('awards energy and points for a correct answer', () => {
@@ -81,5 +81,15 @@ describe('ghost health by stage', () => {
   it('starts at the base value and rises gently', () => {
     expect(ghostHpForStage(260, 1)).toBe(260);
     expect(ghostHpForStage(100, 9)).toBe(116);
+  });
+});
+
+describe('nearestTarget', () => {
+  it('picks the closest ghost in range, not the one that appeared first', () => {
+    const slow = { x: 800 }; const fast = { x: 500 };
+    expect(nearestTarget([slow, fast], 200, 900)).toBe(fast);
+  });
+  it('ignores ghosts already past the protector or out of range', () => {
+    expect(nearestTarget([{ x: 150 }, { x: 950 }], 200, 900)).toBeUndefined();
   });
 });

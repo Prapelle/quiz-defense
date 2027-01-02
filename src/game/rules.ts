@@ -52,6 +52,11 @@ export function isGhostUntargetable(ability: GhostAbility | undefined, abilityUn
   return (ability === 'camouflage' || ability === 'vanish') && abilityUntil > now;
 }
 
+/** The closest ghost strictly between `from` and `to`, so shots never fly through one ghost to hit another. */
+export function nearestTarget<T extends { x: number }>(ghosts: T[], from: number, to: number): T | undefined {
+  return ghosts.reduce<T | undefined>((best, g) => (g.x > from && g.x < to && (!best || g.x < best.x) ? g : best), undefined);
+}
+
 /** Damage after Khomot's smoke form reduction (always at least 1). */
 export function smokeDamage(damage: number, smoking: boolean): number {
   const reduction = smoking ? GHOST_ABILITY.smokeDamageReduction : 0;
