@@ -37,6 +37,9 @@ export default function App() {
   const [stats, setStats] = useState<GameStats>({ mana: 200, health: 5, score: 0, kills: 0, spawned: 0, target: 10, streak: 0, unlockedPlants: ['kumarn', 'lotus'], wave: 1, totalWaves: 3, waveWaiting: false, stageName: STAGES[0].name, status: 'playing' });
   const [currentQuestion, setCurrentQuestion] = useState<QuizQuestion | null>(null);
   const [questionAnswer, setQuestionAnswer] = useState<number | null>(null);
+  // Seconds until the next forced question, and medals earned by the answer on screen.
+  const [quizCountdown, setQuizCountdown] = useState(15);
+  const [answerMedals, setAnswerMedals] = useState<string[]>([]);
   const [questionModal, setQuestionModal] = useState(false);
   const [battleResult, setBattleResult] = useState<BattleResult | null>(null);
   // What is open while the battle is paused; null means it is running.
@@ -49,6 +52,7 @@ export default function App() {
   const [battleRunId, setBattleRunId] = useState(0);
   const usedQuestions = useRef(new Set<string>());
   const saveRef = useRef<GameSave | null>(null);
+  const quizOpenedAt = useRef(0);
   const toastTimer = useRef<number | null>(null);
 
   useEffect(() => { saveRef.current = save; }, [save]);
@@ -118,11 +122,12 @@ export default function App() {
       const qs = set ? questionsInSet(current, set.id) : [];
       const pool = qs.length ? qs : current.questions;
       const question = pickQuestionForStage(pool, usedQuestions.current, selectedStage);
-      if (!question) { game.scene.getScene('GameScene').events.emit('quiz-unavailable'); showToast('ยังไม่มีคำถามในชุดนี้ ไปที่จัดการคำถามเพื่อเพิ่มคำถามก่อน'); return; }
+      if (!question) { game.scene.getScene('GameScene').events.emit('quiz-unavailable'); showToast('ยังไม่มีคำถามในชุดนี้ เพิ่มได้ที่หน้าคลังคำถาม'); return; }
       const scene = game.scene.getScene('GameScene');
       scene.scene.pause();
       sound.play('quiz');
-      setCurrentQuestion(question); setQuestionAnswer(null); setQuestionModal(true);
+      setCurrentQuestion(question); setQuestionAnswer(null); setAnswerMedals([]); setQuestionModal(true);
+      quizOpenedAt.current = performance.now();
     };
     const onEnd = (result: BattleResult) => {
       setBattleResult(result); setQuestionModal(false);
@@ -140,10 +145,11 @@ export default function App() {
     const onSfx = (name: SfxName) => sound.play(name);
     game.events.on('sfx', onSfx);
     game.events.on('toast', onToast);
+    game.events.on('quiz-countdown', setQuizCountdown);
     game.events.on('quiz-requested', onQuiz);
     game.events.on('game-ended', onEnd);
     return () => {
-      game.events.off('stats-changed', onStats); game.events.off('toast', onToast); game.events.off('sfx', onSfx); game.events.off('quiz-requested', onQuiz); game.events.off('game-ended', onEnd);
+      game.events.off('stats-changed', onStats); game.events.off('toast', onToast); game.events.off('quiz-countdown', setQuizCountdown); game.events.off('sfx', onSfx); game.events.off('quiz-requested', onQuiz); game.events.off('game-ended', onEnd);
     };
   }, [game, commit, selectedStage]);
 
@@ -194,12 +200,14 @@ export default function App() {
 
   function answerQuestion(index: number) {
     if (!save || !currentQuestion || questionAnswer !== null) return;
+    // The question appears by itself, often mid-tap: a tap meant for the board must not count as an answer.
+    if (performance.now() - quizOpenedAt.current < 500) return;
     setQuestionAnswer(index);
     const correct = index === currentQuestion.answerIndex;
     const { progress: nextProgress, unlocked } = awardAchievements(applyAnswerProgress(save.progress, currentQuestion.subject, correct, correct ? stats.streak + 1 : 0));
     sound.play(correct ? 'correct' : 'wrong');
     if (unlocked.length) window.setTimeout(() => sound.play('unlock'), 450);
-    if (unlocked.length) showToast(`ปลดล็อกความสำเร็จ: ${unlocked.map((a) => `${a.icon} ${a.name}`).join(', ')}`);
+    setAnswerMedals(unlocked.map((a) => `${a.icon} ${a.name}`));
     void commit({ ...save, progress: nextProgress });
     if (game) {
       const scene = game.scene.getScene('GameScene');
@@ -255,12 +263,12 @@ export default function App() {
             <span className="dock-text"><strong>{plant.name}</strong><small>{unlocked ? plant.role : `ตอบถูกติดกัน ${plant.unlockAtStreak} ข้อ`}</small><b className="dock-cost">{unlocked ? `☀ ${plant.cost}` : '🔒'}</b></span>
           </button>;
         })}
-        <button className="dock-quiz" disabled={!game || stats.status !== 'playing' || paused} onClick={() => game?.scene.getScene('GameScene').events.emit('request-question')}><strong>❔ ตอบคำถาม</strong><small>ถูกได้ ☀ +{save.settings.rewardCorrect}</small><small className="dock-streak">{stats.streak > 0 ? `🔥 ถูกติดกัน ${stats.streak} ข้อ` : 'ถูกติดกันมีโบนัส'}</small></button>
+        <div className="dock-quiz"><strong>❔ คำถามใน {quizCountdown} วิ</strong><small>ถูกได้ ☀ +{save.settings.rewardCorrect}</small><small className="dock-streak">{stats.streak > 0 ? `🔥 ถูกติดกัน ${stats.streak} ข้อ` : 'ถูกติดกันมีโบนัส'}</small></div>
       </section>
-      {questionModal && currentQuestion && <div className="modal-backdrop"><section className="quiz-modal" role="dialog" aria-modal="true" aria-label="ตอบคำถาม"><div className="quiz-modal-top"><span className="quiz-sigil">✦</span><div><p className="eyebrow">คำท้าทายจากตำราอาคม</p><h2>ตอบให้ถูกเพื่อรับพลัง!</h2></div><button className="close-modal" disabled={questionAnswer === null} onClick={() => { setQuestionModal(false); game?.scene.getScene('GameScene').scene.resume(); }}>×</button></div><div className="quiz-meta"><span>{currentQuestion.subject}</span><span>{currentQuestion.grade}</span><span>{currentQuestion.difficulty}</span></div><p className="quiz-question-text">{currentQuestion.question}</p><div className="quiz-options">{currentQuestion.choices.map((choice, i) => { const answered = questionAnswer !== null; const isCorrect = i === currentQuestion.answerIndex; return <button key={i} disabled={answered} className={`quiz-option ${answered && isCorrect ? 'correct' : ''} ${answered && questionAnswer === i && !isCorrect ? 'wrong' : ''}`} onClick={() => answerQuestion(i)}><span>{String.fromCharCode(65 + i)}</span>{choice}{answered && isCorrect && <b>✓</b>}</button>; })}</div>{questionAnswer !== null && <div className={`explanation-box ${questionAnswer === currentQuestion.answerIndex ? 'good' : 'try-again'}`}><strong>{questionAnswer === currentQuestion.answerIndex ? '✨ เยี่ยมมาก ตอบถูก!' : '🌱 ไม่เป็นไร ลองเรียนรู้จากเฉลยนะ'}</strong><p>{currentQuestion.explanation || `คำตอบที่ถูกคือ ${currentQuestion.choices[currentQuestion.answerIndex]}`}</p><button className="button primary" onClick={() => { setQuestionModal(false); game?.scene.getScene('GameScene').scene.resume(); }}>กลับไปป้องกันหมู่บ้าน</button></div>}</section></div>}
+      {questionModal && currentQuestion && <div className="modal-backdrop"><section className="quiz-modal" role="dialog" aria-modal="true" aria-label="ตอบคำถาม"><div className="quiz-modal-top"><span className="quiz-sigil">✦</span><div><p className="eyebrow">คำท้าทายจากตำราอาคม</p><h2>ตอบให้ถูกเพื่อรับพลัง!</h2></div><button className="close-modal" disabled={questionAnswer === null} onClick={() => { setQuestionModal(false); game?.scene.getScene('GameScene').scene.resume(); }}>×</button></div><div className="quiz-meta"><span>{currentQuestion.subject}</span><span>{currentQuestion.grade}</span><span>{currentQuestion.difficulty}</span></div><p className="quiz-question-text">{currentQuestion.question}</p><div className="quiz-options">{currentQuestion.choices.map((choice, i) => { const answered = questionAnswer !== null; const isCorrect = i === currentQuestion.answerIndex; return <button key={i} disabled={answered} className={`quiz-option ${answered && isCorrect ? 'correct' : ''} ${answered && questionAnswer === i && !isCorrect ? 'wrong' : ''}`} onClick={() => answerQuestion(i)}><span>{String.fromCharCode(65 + i)}</span>{choice}{answered && isCorrect && <b>✓</b>}</button>; })}</div>{questionAnswer !== null && <div className={`explanation-box ${questionAnswer === currentQuestion.answerIndex ? 'good' : 'try-again'}`}><strong>{questionAnswer === currentQuestion.answerIndex ? '✨ เยี่ยมมาก ตอบถูก!' : '🌱 ไม่เป็นไร ลองเรียนรู้จากเฉลยนะ'}</strong><p>{currentQuestion.explanation || `คำตอบที่ถูกคือ ${currentQuestion.choices[currentQuestion.answerIndex]}`}</p>{answerMedals.length > 0 && <div className="result-achievements" role="status"><strong>ได้เหรียญใหม่!</strong>{answerMedals.map((a) => <span key={a}>{a}</span>)}</div>}<button className="button primary" onClick={() => { setQuestionModal(false); game?.scene.getScene('GameScene').scene.resume(); }}>กลับไปป้องกันหมู่บ้าน</button></div>}</section></div>}
       {pauseView === 'menu' && <div className="modal-backdrop"><section className="result-modal pause-modal" role="dialog" aria-modal="true" aria-labelledby="pause-title"><div className="result-emblem">⏸</div><h2 id="pause-title">หยุดเกมชั่วคราว</h2><p>ผีหยุดรออยู่ พร้อมเมื่อไหร่ก็เล่นต่อได้เลย</p><div className="pause-actions"><button className="button primary" autoFocus onClick={resumeGame}>▶ เล่นต่อ</button><button className="button secondary" onClick={() => setPauseView('ghosts')}>📖 สารานุกรมผี</button><button className="button secondary" onClick={() => startStage(selectedStage)}>↻ เริ่มด่านใหม่</button><button className="button ghost" onClick={() => goPage('stages')}>ออกจากด่าน</button></div></section></div>}
       {pauseView === 'ghosts' && <div className="modal-backdrop"><section className="result-modal ghosts-modal" role="dialog" aria-modal="true" aria-labelledby="ghosts-title"><div className="ghosts-head"><h2 id="ghosts-title">📖 สารานุกรมผี</h2><button className="button primary" autoFocus onClick={resumeGame}>▶ เล่นต่อ</button></div><div className="ghosts-grid">{GHOSTS.map((ghost) => <article key={ghost.id}><span className="ghost-portrait" style={ghostPortraitStyle(ghost.id)} role="img" aria-label={ghost.name} /><div><strong>{ghost.name}</strong>{ghost.abilityLabel ? <b className="ghost-ability">{ghost.abilityLabel}</b> : null}<p>{ghost.description}</p><em>❤ {ghost.hp} · ⚔ {ghost.damage}</em></div></article>)}</div></section></div>}
-      {battleResult && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true"><div className={`result-emblem ${battleResult.won ? 'victory' : 'defeat'}`}>{battleResult.won ? '🏆' : '🧿'}</div><p className="eyebrow">{battleResult.won ? 'VILLAGE PROTECTED' : 'KEEP PRACTICING'}</p><h2>{battleResult.won ? 'ปกป้องหมู่บ้านสำเร็จ!' : 'พลังอาคมหมดลง…'}</h2><p>{battleResult.won ? 'เหล่าผีถอยกลับไปแล้ว หมู่บ้านปลอดภัยอีกครั้ง' : 'ลองวางผู้พิทักษ์และตอบคำถามให้มากขึ้น แล้วกลับมาสู้อีกครั้ง'}</p>{battleResult.won && <div className="result-stars">{'★'.repeat(starsForResult(true, battleResult.stats.health, save.settings.baseHealth))}{'☆'.repeat(3 - starsForResult(true, battleResult.stats.health, save.settings.baseHealth))}</div>}{newAchievements.length > 0 && <div className="result-achievements" role="status"><strong>ปลดล็อกความสำเร็จใหม่!</strong>{newAchievements.map((a) => <span key={a}>{a}</span>)}</div>}<div className="result-numbers"><div><strong>{battleResult.stats.score}</strong><span>คะแนน</span></div><div><strong>{battleResult.stats.kills}</strong><span>กำจัดผี</span></div><div><strong>{battleResult.stats.health}/{save.settings.baseHealth}</strong><span>พลังฐานเหลือ</span></div></div><div className="result-actions"><button className="button primary" onClick={() => { setBattleResult(null); startStage(selectedStage); }}>↻ เล่นอีกครั้ง</button>{battleResult.won && selectedStage < STAGES.length && selectedStage < save.progress.unlockedStage + 1 && <button className="button secondary" onClick={() => startStage(selectedStage + 1)}>ด่านถัดไป →</button>}<button className="button ghost" onClick={() => goPage('stages')}>กลับหน้าเลือกด่าน</button></div></section></div>}
+      {battleResult && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true"><div className={`result-emblem ${battleResult.won ? 'victory' : 'defeat'}`}>{battleResult.won ? '🏆' : '🧿'}</div><h2>{battleResult.won ? 'ปกป้องหมู่บ้านสำเร็จ!' : 'ผีบุกเข้าหมู่บ้านแล้ว…'}</h2><p>{battleResult.won ? 'เหล่าผีถอยกลับไปแล้ว หมู่บ้านปลอดภัยอีกครั้ง' : 'ลองวางผู้พิทักษ์และตอบคำถามให้มากขึ้น แล้วกลับมาสู้อีกครั้ง'}</p>{battleResult.won && <div className="result-stars">{'★'.repeat(starsForResult(true, battleResult.stats.health, save.settings.baseHealth))}{'☆'.repeat(3 - starsForResult(true, battleResult.stats.health, save.settings.baseHealth))}</div>}{newAchievements.length > 0 && <div className="result-achievements" role="status"><strong>ปลดล็อกความสำเร็จใหม่!</strong>{newAchievements.map((a) => <span key={a}>{a}</span>)}</div>}<div className="result-numbers"><div><strong>{battleResult.stats.score}</strong><span>คะแนน</span></div><div><strong>{battleResult.stats.kills}</strong><span>กำจัดผี</span></div><div><strong>{battleResult.stats.health}/{save.settings.baseHealth}</strong><span>พลังฐานเหลือ</span></div></div><div className="result-actions"><button className="button primary" onClick={() => { setBattleResult(null); startStage(selectedStage); }}>↻ เล่นอีกครั้ง</button>{battleResult.won && selectedStage < STAGES.length && selectedStage < save.progress.unlockedStage + 1 && <button className="button secondary" onClick={() => startStage(selectedStage + 1)}>ด่านถัดไป →</button>}<button className="button ghost" onClick={() => goPage('stages')}>กลับหน้าเลือกด่าน</button></div></section></div>}
     </main>}
 
     {page === 'questions' && <QuestionsPage save={save} onChange={commit} />}
